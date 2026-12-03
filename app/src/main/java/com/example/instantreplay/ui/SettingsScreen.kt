@@ -1,4 +1,4 @@
-package com.example.instantreplay.ui
+package com.ccchanged.instantreplay.ui
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*

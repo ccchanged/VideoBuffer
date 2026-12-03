@@ -1,4 +1,4 @@
-package com.example.instantreplay.ui
+package com.ccchanged.instantreplay.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*

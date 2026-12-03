@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.instantreplay"
+        applicationId = "com.ccchanged.instantreplay"
         minSdk = 29
         targetSdk = 35
         versionCode = 10
