@@ -1,4 +1,4 @@
-package com.example.instantreplay.recording
+package com.ccchanged.instantreplay.recording
 
 import android.content.ContentValues
 import android.content.Context
@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import com.example.instantreplay.bridge.NativeBridge
+import com.ccchanged.instantreplay.bridge.NativeBridge
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

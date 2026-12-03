@@ -1,4 +1,4 @@
-package com.example.instantreplay.bridge
+package com.ccchanged.instantreplay.bridge
 
 /**
  * JNI bridge to the Rust replay_core native library.

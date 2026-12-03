@@ -1,4 +1,4 @@
-package com.example.instantreplay.recording
+package com.ccchanged.instantreplay.recording
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
@@ -12,7 +12,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import com.example.instantreplay.bridge.NativeBridge
+import com.ccchanged.instantreplay.bridge.NativeBridge
 
 /**
  * Captures internal system audio using AudioPlaybackCaptureConfiguration (API 29+)

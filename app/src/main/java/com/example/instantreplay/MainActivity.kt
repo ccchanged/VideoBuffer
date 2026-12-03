@@ -1,4 +1,4 @@
-package com.example.instantreplay
+package com.ccchanged.instantreplay
 
 import android.Manifest
 import android.app.Activity
@@ -17,15 +17,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
-import com.example.instantreplay.bridge.NativeBridge
-import com.example.instantreplay.recording.DebugLogger
-import com.example.instantreplay.recording.ReplayExporter
-import com.example.instantreplay.recording.StorageGuard
-import com.example.instantreplay.service.RecordingService
-import com.example.instantreplay.ui.MainScreen
-import com.example.instantreplay.ui.RecordingSettings
-import com.example.instantreplay.ui.SettingsScreen
-import com.example.instantreplay.ui.theme.InstantReplayTheme
+import com.ccchanged.instantreplay.bridge.NativeBridge
+import com.ccchanged.instantreplay.recording.DebugLogger
+import com.ccchanged.instantreplay.recording.ReplayExporter
+import com.ccchanged.instantreplay.recording.StorageGuard
+import com.ccchanged.instantreplay.service.RecordingService
+import com.ccchanged.instantreplay.ui.MainScreen
+import com.ccchanged.instantreplay.ui.RecordingSettings
+import com.ccchanged.instantreplay.ui.SettingsScreen
+import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
