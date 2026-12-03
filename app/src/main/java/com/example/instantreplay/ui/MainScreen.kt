@@ -114,11 +114,7 @@ fun MainScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (isRecording) {
-                        if (isExporting) "Saving replay…" else "Stop Recording"
-                    } else {
-                        "Start Recording"
-                    },
+                    text = if (isRecording) "Stop Recording" else "Start Recording",
                     fontSize = 16.sp,
                 )
             }

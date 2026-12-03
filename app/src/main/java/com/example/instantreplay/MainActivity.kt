@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         private const val KEY_FPS_IDX = "fps_index"
         private const val KEY_BITRATE_IDX = "bitrate_index"
         private const val KEY_DURATION_IDX = "duration_index"
+        private const val KEY_FPS = "fps"
+        private const val KEY_BITRATE_MBPS = "bitrate_mbps"
+        private const val KEY_DURATION_SEC = "duration_sec"
         private const val KEY_INTERNAL_AUDIO = "internal_audio"
     }
 
@@ -246,50 +249,12 @@ class MainActivity : ComponentActivity() {
 
     private fun stopRecording() {
         if (isExporting.value) return
-        val s = settings.value
-        val service = recordingService
-        val duration = bufferDurationMs.longValue
-        if (duration > 0L) {
-            isExporting.value = true
-            exportMessage.value = "Saving replay…"
-            if (service != null && serviceBound) {
-                service.stopAndSave(
-                    durationSec = s.durationSec,
-                    width = s.width,
-                    height = s.height
-                ) { path ->
-                    runOnUiThread {
-                        isRecording.value = false
-                        isExporting.value = false
-                        bufferDurationMs.longValue = 0L
-                        exportMessage.value = if (path != null) {
-                            "Saved: $path"
-                        } else {
-                            "Export failed"
-                        }
-                    }
-                }
-            } else {
-                val intent = Intent(this, RecordingService::class.java).apply {
-                    action = RecordingService.ACTION_STOP
-                    putExtra(RecordingService.EXTRA_SAVE_REPLAY, true)
-                    putExtra(RecordingService.EXTRA_WIDTH, s.width)
-                    putExtra(RecordingService.EXTRA_HEIGHT, s.height)
-                    putExtra(RecordingService.EXTRA_MAX_DURATION, s.durationSec)
-                }
-                startService(intent)
-                isRecording.value = false
-                bufferDurationMs.longValue = 0L
-            }
-        } else {
-            val intent = Intent(this, RecordingService::class.java).apply {
-                action = RecordingService.ACTION_STOP
-                putExtra(RecordingService.EXTRA_SAVE_REPLAY, false)
-            }
-            startService(intent)
-            isRecording.value = false
-            bufferDurationMs.longValue = 0L
+        val intent = Intent(this, RecordingService::class.java).apply {
+            action = RecordingService.ACTION_STOP
         }
+        startService(intent)
+        isRecording.value = false
+        bufferDurationMs.longValue = 0L
     }
 
     private fun saveReplay() {
@@ -351,11 +316,44 @@ class MainActivity : ComponentActivity() {
 
     private fun loadSettings() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val widthIndex = prefs.getInt(KEY_WIDTH_IDX, 1)
+            .coerceIn(0, RecordingSettings.RESOLUTIONS.lastIndex)
+
+        val legacyFps = listOf(15, 24, 30, 60)
+        val rawFps = if (prefs.contains(KEY_FPS)) {
+            prefs.getInt(KEY_FPS, RecordingSettings.DEFAULT_FPS)
+        } else if (prefs.contains(KEY_FPS_IDX)) {
+            val idx = prefs.getInt(KEY_FPS_IDX, 2).coerceIn(0, legacyFps.lastIndex)
+            legacyFps[idx]
+        } else {
+            RecordingSettings.DEFAULT_FPS
+        }
+
+        val legacyBitratesMbps = listOf(2, 4, 8, 12, 16)
+        val rawBitrateMbps = if (prefs.contains(KEY_BITRATE_MBPS)) {
+            prefs.getInt(KEY_BITRATE_MBPS, RecordingSettings.DEFAULT_BITRATE_MBPS)
+        } else if (prefs.contains(KEY_BITRATE_IDX)) {
+            val idx = prefs.getInt(KEY_BITRATE_IDX, 2).coerceIn(0, legacyBitratesMbps.lastIndex)
+            legacyBitratesMbps[idx]
+        } else {
+            RecordingSettings.DEFAULT_BITRATE_MBPS
+        }
+
+        val legacyDurations = listOf(15, 30, 60, 120, 300)
+        val rawDurationSec = if (prefs.contains(KEY_DURATION_SEC)) {
+            prefs.getInt(KEY_DURATION_SEC, RecordingSettings.DEFAULT_DURATION_SEC)
+        } else if (prefs.contains(KEY_DURATION_IDX)) {
+            val idx = prefs.getInt(KEY_DURATION_IDX, 2).coerceIn(0, legacyDurations.lastIndex)
+            legacyDurations[idx]
+        } else {
+            RecordingSettings.DEFAULT_DURATION_SEC
+        }
+
         settings.value = RecordingSettings(
-            widthIndex = prefs.getInt(KEY_WIDTH_IDX, 1),
-            fpsIndex = prefs.getInt(KEY_FPS_IDX, 1),
-            bitrateIndex = prefs.getInt(KEY_BITRATE_IDX, 2),
-            durationIndex = prefs.getInt(KEY_DURATION_IDX, 2),
+            widthIndex = widthIndex,
+            fps = RecordingSettings.normalizeFps(rawFps),
+            bitrateMbps = RecordingSettings.normalizeBitrateMbps(rawBitrateMbps),
+            durationSec = RecordingSettings.normalizeDurationSec(rawDurationSec),
         )
         internalAudio.value = prefs.getBoolean(KEY_INTERNAL_AUDIO, false)
     }
@@ -363,9 +361,9 @@ class MainActivity : ComponentActivity() {
     private fun saveSettings(s: RecordingSettings) {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
             putInt(KEY_WIDTH_IDX, s.widthIndex)
-            putInt(KEY_FPS_IDX, s.fpsIndex)
-            putInt(KEY_BITRATE_IDX, s.bitrateIndex)
-            putInt(KEY_DURATION_IDX, s.durationIndex)
+            putInt(KEY_FPS, RecordingSettings.normalizeFps(s.fps))
+            putInt(KEY_BITRATE_MBPS, RecordingSettings.normalizeBitrateMbps(s.bitrateMbps))
+            putInt(KEY_DURATION_SEC, RecordingSettings.normalizeDurationSec(s.durationSec))
             apply()
         }
     }

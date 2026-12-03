@@ -1,7 +1,10 @@
 package com.example.instantreplay.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -9,13 +12,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 data class RecordingSettings(
-    val widthIndex: Int = 1,      // Index into resolution options
-    val fpsIndex: Int = 1,        // Index into FPS options
-    val bitrateIndex: Int = 2,    // Index into bitrate options
-    val durationIndex: Int = 2,   // Index into duration options
+    val widthIndex: Int = 1,                           // Index into resolution options
+    val fps: Int = DEFAULT_FPS,                        // 5..60 fps in steps of 5
+    val bitrateMbps: Int = DEFAULT_BITRATE_MBPS,       // 1..100 Mbps
+    val durationSec: Int = DEFAULT_DURATION_SEC,       // Replay duration in seconds
 ) {
     companion object {
         // Sensible presets — only commonly supported configurations.
@@ -25,24 +35,37 @@ data class RecordingSettings(
             "1920x1080" to (1920 to 1080),
         )
 
-        val FPS_OPTIONS = listOf(15, 24, 30, 60)
+        const val MIN_FPS = 5
+        const val MAX_FPS = 60
+        const val FPS_STEP = 5
+        const val DEFAULT_FPS = 30
 
-        val BITRATE_OPTIONS = listOf(
-            "2 Mbps" to 2_000_000,
-            "4 Mbps" to 4_000_000,
-            "8 Mbps" to 8_000_000,
-            "12 Mbps" to 12_000_000,
-            "16 Mbps" to 16_000_000,
-        )
+        const val MIN_BITRATE_MBPS = 1
+        const val MAX_BITRATE_MBPS = 100
+        const val DEFAULT_BITRATE_MBPS = 8
 
-        val DURATION_OPTIONS = listOf(15, 30, 60, 120, 300)
+        val DURATION_OPTIONS = listOf(15, 30, 60, 120, 180, 240, 300)
+        const val DEFAULT_DURATION_SEC = 60
+
+        fun normalizeFps(value: Int): Int {
+            val clamped = value.coerceIn(MIN_FPS, MAX_FPS)
+            return (((clamped + FPS_STEP / 2) / FPS_STEP) * FPS_STEP)
+                .coerceIn(MIN_FPS, MAX_FPS)
+        }
+
+        fun normalizeBitrateMbps(value: Int): Int =
+            value.coerceIn(MIN_BITRATE_MBPS, MAX_BITRATE_MBPS)
+
+        fun normalizeDurationSec(value: Int): Int =
+            if (value in DURATION_OPTIONS) value else DEFAULT_DURATION_SEC
     }
 
-    val width: Int get() = RESOLUTIONS[widthIndex].second.first
-    val height: Int get() = RESOLUTIONS[widthIndex].second.second
-    val fps: Int get() = FPS_OPTIONS[fpsIndex]
-    val bitrate: Int get() = BITRATE_OPTIONS[bitrateIndex].second
-    val durationSec: Int get() = DURATION_OPTIONS[durationIndex]
+    private val safeWidthIndex: Int
+        get() = widthIndex.coerceIn(0, RESOLUTIONS.lastIndex)
+
+    val width: Int get() = RESOLUTIONS[safeWidthIndex].second.first
+    val height: Int get() = RESOLUTIONS[safeWidthIndex].second.second
+    val bitrate: Int get() = normalizeBitrateMbps(bitrateMbps) * 1_000_000
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +83,12 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     var current by remember { mutableStateOf(settings) }
+    val focusManager = LocalFocusManager.current
+    var bitrateInput by remember {
+        val initial = RecordingSettings.normalizeBitrateMbps(settings.bitrateMbps).toString()
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+    var bitrateFieldFocused by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -103,45 +132,178 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // FPS.
-            SettingDropdown(
-                label = "Frame Rate",
-                options = RecordingSettings.FPS_OPTIONS.map { "${it} fps" },
-                selectedIndex = current.fpsIndex,
-                enabled = !isRecording,
-                onSelected = { idx ->
-                    current = current.copy(fpsIndex = idx)
-                    onSettingsChanged(current)
-                },
-            )
+            // FPS Slider (5 to 60 fps in steps of 5).
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Frame Rate",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = "${current.fps} fps",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isRecording) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+                Slider(
+                    value = RecordingSettings.normalizeFps(current.fps).toFloat(),
+                    onValueChange = { rawValue ->
+                        val snapped = RecordingSettings.normalizeFps(rawValue.roundToInt())
+                        if (snapped != current.fps) {
+                            current = current.copy(fps = snapped)
+                            onSettingsChanged(current)
+                        }
+                    },
+                    valueRange = RecordingSettings.MIN_FPS.toFloat()..RecordingSettings.MAX_FPS.toFloat(),
+                    steps = ((RecordingSettings.MAX_FPS - RecordingSettings.MIN_FPS) / RecordingSettings.FPS_STEP) - 1,
+                    enabled = !isRecording,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${RecordingSettings.MIN_FPS} fps",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${RecordingSettings.MAX_FPS} fps",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Bitrate.
-            SettingDropdown(
-                label = "Video Bitrate",
-                options = RecordingSettings.BITRATE_OPTIONS.map { it.first },
-                selectedIndex = current.bitrateIndex,
-                enabled = !isRecording,
-                onSelected = { idx ->
-                    current = current.copy(bitrateIndex = idx)
-                    onSettingsChanged(current)
-                },
-            )
+            // Bitrate input (1 to 100 Mbps).
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Video Bitrate",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                OutlinedTextField(
+                    value = bitrateInput,
+                    onValueChange = { newValue ->
+                        val raw = newValue.text
+                        if (raw.contains('-')) {
+                            val clampedText = RecordingSettings.MIN_BITRATE_MBPS.toString()
+                            bitrateInput = TextFieldValue(
+                                text = clampedText,
+                                selection = TextRange(clampedText.length),
+                            )
+                            current = current.copy(bitrateMbps = RecordingSettings.MIN_BITRATE_MBPS)
+                            onSettingsChanged(current)
+                            return@OutlinedTextField
+                        }
+
+                        val digits = raw.filter { it.isDigit() }
+                        if (digits.isEmpty()) {
+                            bitrateInput = TextFieldValue(text = "", selection = TextRange.Zero)
+                            return@OutlinedTextField
+                        }
+
+                        val parsed = digits.toLongOrNull()
+                        val clamped = when {
+                            parsed != null && parsed <= 0L -> RecordingSettings.MIN_BITRATE_MBPS
+                            parsed == null || parsed > RecordingSettings.MAX_BITRATE_MBPS ->
+                                RecordingSettings.MAX_BITRATE_MBPS
+                            else -> parsed.toInt()
+                        }
+
+                        if (parsed == null || parsed != clamped.toLong()) {
+                            val clampedText = clamped.toString()
+                            bitrateInput = TextFieldValue(
+                                text = clampedText,
+                                selection = TextRange(clampedText.length),
+                            )
+                        } else {
+                            bitrateInput = if (digits != raw) {
+                                TextFieldValue(
+                                    text = digits,
+                                    selection = TextRange(digits.length),
+                                )
+                            } else {
+                                newValue
+                            }
+                        }
+
+                        if (clamped != current.bitrateMbps) {
+                            current = current.copy(bitrateMbps = clamped)
+                            onSettingsChanged(current)
+                        }
+                    },
+                    enabled = !isRecording,
+                    singleLine = true,
+                    suffix = { Text("Mbps") },
+                    supportingText = {
+                        Text(
+                            "Range: ${RecordingSettings.MIN_BITRATE_MBPS}–${RecordingSettings.MAX_BITRATE_MBPS} Mbps",
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            if (bitrateFieldFocused && !focusState.isFocused) {
+                                val normalized = current.bitrateMbps.toString()
+                                bitrateInput = TextFieldValue(
+                                    text = normalized,
+                                    selection = TextRange(normalized.length),
+                                )
+                            }
+                            bitrateFieldFocused = focusState.isFocused
+                        },
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Replay duration.
-            SettingDropdown(
-                label = "Replay Duration",
-                options = RecordingSettings.DURATION_OPTIONS.map { "${it}s" },
-                selectedIndex = current.durationIndex,
-                enabled = !isRecording,
-                onSelected = { idx ->
-                    current = current.copy(durationIndex = idx)
-                    onSettingsChanged(current)
-                },
-            )
+            // Replay duration horizontal choice chips (15s to 300s).
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Replay Duration",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RecordingSettings.DURATION_OPTIONS.forEach { sec ->
+                        FilterChip(
+                            selected = current.durationSec == sec,
+                            onClick = {
+                                if (current.durationSec != sec) {
+                                    current = current.copy(durationSec = sec)
+                                    onSettingsChanged(current)
+                                }
+                            },
+                            enabled = !isRecording,
+                            label = { Text("${sec}s") },
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
             HorizontalDivider()

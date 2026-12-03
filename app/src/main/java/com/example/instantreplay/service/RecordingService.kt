@@ -43,7 +43,6 @@ class RecordingService : Service() {
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE = "bitrate"
         const val EXTRA_MAX_DURATION = "max_duration"
-        const val EXTRA_SAVE_REPLAY = "save_replay"
         const val EXTRA_INTERNAL_AUDIO = "internal_audio"
     }
 
@@ -92,18 +91,9 @@ class RecordingService : Service() {
                 startRecording(resultCode, resultData)
             }
             ACTION_STOP -> {
-                val shouldSave = intent.getBooleanExtra(EXTRA_SAVE_REPLAY, true)
-                val width = intent.getIntExtra(EXTRA_WIDTH, recordWidth)
-                val height = intent.getIntExtra(EXTRA_HEIGHT, recordHeight)
-                val duration = intent.getIntExtra(EXTRA_MAX_DURATION, maxDurationSec)
-                val hasBuffer = NativeBridge.nativeGetBufferDurationMs() > 0
-                if (shouldSave && hasBuffer) {
-                    stopAndSave(duration, width, height, null)
-                } else {
-                    stopRecordingImmediately()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
+                stopRecordingImmediately()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
         }
         return START_NOT_STICKY
@@ -200,65 +190,6 @@ class RecordingService : Service() {
     private fun handleRecordingStop() {
         isRecording = false
         onStateChanged?.invoke(false)
-    }
-
-    /**
-     * Stop screen recording and export the buffered replay before terminating.
-     * Keeps the foreground service active while saving to prevent Android from killing the process.
-     */
-    fun stopAndSave(
-        durationSec: Int = maxDurationSec,
-        width: Int = recordWidth,
-        height: Int = recordHeight,
-        onComplete: ((String?) -> Unit)? = null
-    ) {
-        if (!isRecording && recorder == null) {
-            onComplete?.invoke(null)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return
-        }
-
-        Log.i(TAG, "Stopping screen capture and exporting final replay buffer...")
-        // 1. Stop video and audio capture immediately
-        recorder?.stop()
-        recorder = null
-        audioRecorder?.stop()
-        audioRecorder = null
-        projection?.stop()
-        projection = null
-        isRecording = false
-        onStateChanged?.invoke(false)
-
-        isExporting = true
-        onExportStateChanged?.invoke(true, "Saving replay…")
-        updateNotification("Saving replay…")
-
-        thread(name = "StopAndSaveExport") {
-            var savedPath: String? = null
-            try {
-                savedPath = ReplayExporter.export(
-                    context = applicationContext,
-                    durationSec = durationSec,
-                    width = width,
-                    height = height
-                )
-                Log.i(TAG, "Replay saved on stop: $savedPath")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to save replay on stop", e)
-            } finally {
-                // 2. Destroy native buffer now that export is finished
-                NativeBridge.nativeDestroy()
-                isExporting = false
-                val msg = if (savedPath != null) "Saved: $savedPath" else "Export failed"
-                onExportStateChanged?.invoke(false, msg)
-                onComplete?.invoke(savedPath)
-
-                // 3. Stop foreground service
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
-        }
     }
 
     /**
