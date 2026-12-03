@@ -5,14 +5,14 @@ plugins {
 }
 
 android {
-    namespace = "com.example.instantreplay"
+    namespace = "com.ccchanged.instantreplay"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.example.instantreplay"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = 10
         versionName = "0.2.71"
 
         ndk {
@@ -23,7 +23,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Sign with the debug key so the release APK installs directly.
+            // debug key for now
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
