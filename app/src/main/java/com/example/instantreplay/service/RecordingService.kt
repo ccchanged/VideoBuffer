@@ -1,4 +1,4 @@
-package com.example.instantreplay.service
+package com.ccchanged.instantreplay.service
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -14,14 +14,14 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
-import com.example.instantreplay.App
-import com.example.instantreplay.MainActivity
-import com.example.instantreplay.R
-import com.example.instantreplay.bridge.NativeBridge
-import com.example.instantreplay.recording.AudioRecorder
-import com.example.instantreplay.recording.ReplayExporter
-import com.example.instantreplay.recording.ScreenRecorder
-import com.example.instantreplay.recording.StorageGuard
+import com.ccchanged.instantreplay.App
+import com.ccchanged.instantreplay.MainActivity
+import com.ccchanged.instantreplay.R
+import com.ccchanged.instantreplay.bridge.NativeBridge
+import com.ccchanged.instantreplay.recording.AudioRecorder
+import com.ccchanged.instantreplay.recording.ReplayExporter
+import com.ccchanged.instantreplay.recording.ScreenRecorder
+import com.ccchanged.instantreplay.recording.StorageGuard
 import kotlin.concurrent.thread
 
 /**
@@ -34,8 +34,8 @@ class RecordingService : Service() {
 
     companion object {
         private const val TAG = "RecordingService"
-        const val ACTION_START = "com.example.instantreplay.START"
-        const val ACTION_STOP = "com.example.instantreplay.STOP"
+        const val ACTION_START = "com.ccchanged.instantreplay.START"
+        const val ACTION_STOP = "com.ccchanged.instantreplay.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_WIDTH = "width"
