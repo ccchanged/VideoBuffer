@@ -70,7 +70,7 @@ impl Segment {
 
     /// Append a frame to this segment.
     pub fn push_frame(&mut self, frame: EncodedFrame) {
-        self.end_pts_us = frame.pts_us;
+        self.end_pts_us = self.end_pts_us.max(frame.pts_us);
         self.total_bytes += frame.byte_size();
         self.frames.push(frame);
     }
@@ -80,7 +80,7 @@ impl Segment {
         if self.frames.len() <= 1 {
             return 0;
         }
-        self.end_pts_us - self.start_pts_us
+        self.end_pts_us.saturating_sub(self.start_pts_us).max(0)
     }
 
     /// Number of frames in this segment.
@@ -133,5 +133,22 @@ mod tests {
         assert_eq!(seg.end_pts_us, 29 * 33_333);
         assert_eq!(seg.total_bytes, 5000 + 29 * 1000);
         assert!(seg.duration_us() > 900_000); // ~0.97s
+    }
+
+    #[test]
+    fn test_segment_handles_decreasing_and_extreme_timestamps() {
+        let kf = make_frame(1_000_000, flags::BUFFER_FLAG_KEY_FRAME, 1000);
+        let mut seg = Segment::new(kf);
+
+        // Decreasing timestamp should not cause negative duration.
+        seg.push_frame(make_frame(500_000, 0, 500));
+        assert_eq!(seg.end_pts_us, 1_000_000);
+        assert_eq!(seg.duration_us(), 0);
+
+        // Extreme timestamp should saturate without overflowing/panicking.
+        let kf_neg = make_frame(i64::MIN, flags::BUFFER_FLAG_KEY_FRAME, 1000);
+        let mut extreme_seg = Segment::new(kf_neg);
+        extreme_seg.push_frame(make_frame(i64::MAX, 0, 500));
+        assert_eq!(extreme_seg.duration_us(), i64::MAX);
     }
 }

@@ -17,3 +17,6 @@ app/src/main/jniLibs/
 # OS
 .DS_Store
 Thumbs.db
+
+# misc
+*.md
