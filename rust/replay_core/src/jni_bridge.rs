@@ -146,7 +146,7 @@ fn end_export_in(
 ///
 /// Must be called once before any other native method.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeInit(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeInit(
     _env: JNIEnv,
     _class: JClass,
     max_duration_sec: jint,
@@ -172,7 +172,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Push an encoded video frame into the rolling buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativePushFrame(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativePushFrame(
     env: JNIEnv,
     _class: JClass,
     data: JByteArray,
@@ -200,7 +200,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Push an encoded audio frame (AAC) into the rolling buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativePushAudioFrame(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativePushAudioFrame(
     env: JNIEnv,
     _class: JClass,
     data: JByteArray,
@@ -227,7 +227,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Get the current buffer duration in milliseconds.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetBufferDurationMs(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetBufferDurationMs(
     _env: JNIEnv,
     _class: JClass,
 ) -> jlong {
@@ -236,7 +236,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Get buffer status as an int array: [state, durationMs, segmentCount, totalBytes].
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetBufferStatus(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetBufferStatus(
     env: JNIEnv,
     _class: JClass,
 ) -> jintArray {
@@ -260,7 +260,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 ///
 /// Returns -1 if the buffer is empty, uninitialized, an export is active, or duration is invalid.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeBeginExport(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeBeginExport(
     _env: JNIEnv,
     _class: JClass,
     duration_sec: jint,
@@ -279,7 +279,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 /// `out_info` is a long array of length 2: [presentationTimeUs, flags].
 /// Returns the frame data as a byte array, or null if index is out of bounds.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetExportFrame(
+pub extern "system" fn Java_com_ccchanged_ccchanged_bridge_NativeBridge_nativeGetExportFrame(
     env: JNIEnv,
     _class: JClass,
     index: jint,
@@ -324,7 +324,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Get the video codec config data (SPS/PPS) for the export.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetExportCodecConfig(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetExportCodecConfig(
     env: JNIEnv,
     _class: JClass,
 ) -> jbyteArray {
@@ -354,7 +354,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Get the number of audio frames in the active export snapshot.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetExportAudioFrameCount(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetExportAudioFrameCount(
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
@@ -369,7 +369,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 ///
 /// `out_info` is a long array of length 2: [presentationTimeUs, flags].
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetExportAudioFrame(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetExportAudioFrame(
     env: JNIEnv,
     _class: JClass,
     index: jint,
@@ -414,7 +414,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Get the audio codec config data (AAC AudioSpecificConfig / csd-0).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeGetExportAudioCodecConfig(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetExportAudioCodecConfig(
     env: JNIEnv,
     _class: JClass,
 ) -> jbyteArray {
@@ -441,7 +441,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// End the current export and free the snapshot.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeEndExport(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeEndExport(
     _env: JNIEnv,
     _class: JClass,
 ) {
@@ -451,7 +451,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Update the maximum replay duration.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeUpdateConfig(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeUpdateConfig(
     _env: JNIEnv,
     _class: JClass,
     max_duration_sec: jint,
@@ -464,7 +464,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Destroy the native buffer and free all memory.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeDestroy(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeDestroy(
     _env: JNIEnv,
     _class: JClass,
 ) {
@@ -480,7 +480,7 @@ pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_native
 
 /// Set the native log level. 0=Off, 1=Error, 2=Warn, 3=Info, 4=Debug, 5=Trace.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_instantreplay_bridge_NativeBridge_nativeSetLogLevel(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeSetLogLevel(
     _env: JNIEnv,
     _class: JClass,
     level: jint,
