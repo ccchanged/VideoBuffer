@@ -279,7 +279,7 @@ pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nati
 /// `out_info` is a long array of length 2: [presentationTimeUs, flags].
 /// Returns the frame data as a byte array, or null if index is out of bounds.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_ccchanged_ccchanged_bridge_NativeBridge_nativeGetExportFrame(
+pub extern "system" fn Java_com_ccchanged_instantreplay_bridge_NativeBridge_nativeGetExportFrame(
     env: JNIEnv,
     _class: JClass,
     index: jint,
