@@ -144,18 +144,7 @@ class AudioRecorder(
             codec.start()
 
             record.startRecording()
-            val audioTimestamp = android.media.AudioTimestamp()
-            val timestampResult = record.getTimestamp(
-                audioTimestamp,
-                AudioTimestamp.TIMEBASE_MONOTONIC
-)
-
-            Log.i(
-                TAG,
-                "Audio timestamp check: result=$timestampResult, " +
-                    "frame=${audioTimestamp.framePosition}, " +
-                    "timeNs=${audioTimestamp.nanoTime}"
-)
+            var timestampLogged = false
             audioRecord = record
             encoder = codec
             isRecording = true
@@ -166,6 +155,23 @@ class AudioRecorder(
                 while (isRecording) {
                     val readBytes = record.read(pcmBuffer, 0, pcmBuffer.size)
                     if (readBytes > 0) {
+                        if (!timestampLogged) {
+                            val audioTimestamp = AudioTimestamp()
+                            val result = record.getTimestamp(
+                                audioTimestamp,
+                                AudioTimestamp.TIMEBASE_MONOTONIC
+                            )
+                        
+                            Log.i(
+                                TAG,
+                                "Audio timestamp after first read: " +
+                                    "result=$result, " +
+                                    "frame=${audioTimestamp.framePosition}, " +
+                                    "timeNs=${audioTimestamp.nanoTime}"
+                            )
+                        
+                            timestampLogged = true
+                                              }
                         val presentationTimeUs = System.nanoTime() / 1000
                         try {
                             val inputIndex = inputBufferQueue.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
