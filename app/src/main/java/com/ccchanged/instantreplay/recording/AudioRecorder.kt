@@ -161,13 +161,15 @@ class AudioRecorder(
                                 audioTimestamp,
                                 AudioTimestamp.TIMEBASE_MONOTONIC
                             )
+                            val systemUs = System.nanoTime() / 1000
                         
                             Log.i(
                                 TAG,
                                 "Audio timestamp after first read: " +
                                     "result=$result, " +
                                     "frame=${audioTimestamp.framePosition}, " +
-                                    "timeNs=${audioTimestamp.nanoTime}"
+                                    "timeNs=${audioTimestamp.nanoTime}" +
+                                    "systemUs=$systemUs"
                             )
                         
                             timestampLogged = true
