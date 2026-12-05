@@ -2,6 +2,7 @@ package com.ccchanged.instantreplay.recording
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
+import android.media.AudioTimestamp
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
@@ -143,6 +144,18 @@ class AudioRecorder(
             codec.start()
 
             record.startRecording()
+            val audioTimestamp = android.media.AudioTimestamp()
+            val timestampResult = record.getTimestamp(
+                audioTimestamp,
+                AudioTimestamp.TIMEBASE_MONOTONIC
+)
+
+            Log.i(
+                TAG,
+                "Audio timestamp check: result=$timestampResult, " +
+                    "frame=${audioTimestamp.framePosition}, " +
+                    "timeNs=${audioTimestamp.nanoTime}"
+)
             audioRecord = record
             encoder = codec
             isRecording = true
