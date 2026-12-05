@@ -144,7 +144,7 @@ class AudioRecorder(
             codec.start()
 
             record.startRecording()
-            var timestampLogged = false
+            var timestampLogCounter = 0
             audioRecord = record
             encoder = codec
             isRecording = true
@@ -155,22 +155,23 @@ class AudioRecorder(
                 while (isRecording) {
                     val readBytes = record.read(pcmBuffer, 0, pcmBuffer.size)
                     if (readBytes > 0) {
-                        if (!timestampLogged) {
+                        timestampLogCounter++
+
+                        if (timestampLogCounter == 1 || timestampLogCounter % 100 == 0) {
                             val audioTimestamp = AudioTimestamp()
                             val result = record.getTimestamp(
                                 audioTimestamp,
                                 AudioTimestamp.TIMEBASE_MONOTONIC
                             )
-                            val systemUs = System.nanoTime() / 1000
                         
                             Log.i(
                                 TAG,
-                                "Audio timestamp after first read: " +
+                                "Audio timestamp: " +
                                     "result=$result, " +
                                     "frame=${audioTimestamp.framePosition}, " +
-                                    "timeNs=${audioTimestamp.nanoTime}" +
-                                    "systemUs=$systemUs"
+                                    "timeNs=${audioTimestamp.nanoTime}"
                             )
+                        }
                         
                             timestampLogged = true
                                               }
