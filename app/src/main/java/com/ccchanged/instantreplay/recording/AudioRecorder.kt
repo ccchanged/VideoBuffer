@@ -172,7 +172,6 @@ class AudioRecorder(
                                     "timeNs=${audioTimestamp.nanoTime}"
                             )
                         }
-                                              }
                         val presentationTimeUs = System.nanoTime() / 1000
                         try {
                             val inputIndex = inputBufferQueue.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
