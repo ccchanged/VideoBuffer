@@ -86,6 +86,14 @@ class ScreenRecorder(
                             buffer.get(data)
 
                             // Push to Rust rolling buffer.
+                            if (info.size > 0) {
+                                Log.i(
+                                    TAG,
+                                    "Video clock check: " +
+                                        "ptsUs=${info.presentationTimeUs}, " +
+                                        "systemUs=${System.nanoTime() / 1000}"
+                                )
+                                                        }
                             NativeBridge.nativePushFrame(
                                 data,
                                 info.presentationTimeUs,
