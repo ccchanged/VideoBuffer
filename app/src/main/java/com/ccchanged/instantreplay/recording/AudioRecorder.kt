@@ -172,8 +172,6 @@ class AudioRecorder(
                                     "timeNs=${audioTimestamp.nanoTime}"
                             )
                         }
-                        
-                            timestampLogged = true
                                               }
                         val presentationTimeUs = System.nanoTime() / 1000
                         try {
