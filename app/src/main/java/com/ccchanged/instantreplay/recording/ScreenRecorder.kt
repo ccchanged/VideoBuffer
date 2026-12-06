@@ -35,6 +35,7 @@ class ScreenRecorder(
     private var virtualDisplay: VirtualDisplay? = null
     private var callbackThread: HandlerThread? = null
     @Volatile private var isRecording = false
+    @Volatile private var isStopping = false
 
     /** Listener for recording state changes. */
     var onError: ((Exception) -> Unit)? = null
@@ -48,6 +49,7 @@ class ScreenRecorder(
      */
     fun start() {
         if (isRecording) return
+        isStopping = false
         Log.i(TAG, "Starting recording: ${width}x${height} @ ${fps}fps, ${bitrate}bps")
 
         try {
@@ -76,7 +78,7 @@ class ScreenRecorder(
                     index: Int,
                     info: MediaCodec.BufferInfo,
                 ) {
-                    if (!isRecording) return
+                    if (isStopping) return
                     try {
                         val buffer = codec.getOutputBuffer(index) ?: return
                         if (info.size > 0) {
@@ -105,7 +107,7 @@ class ScreenRecorder(
                 }
 
                 override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-                    if (!isRecording) return
+                    if (isStopping) return
                     Log.i(TAG, "Output format changed: $format")
                     // The encoder reports the H.264 header as two separate pieces:
                     // csd-0 = SPS, csd-1 = PPS. The MP4 muxer needs exactly these.
@@ -152,6 +154,7 @@ class ScreenRecorder(
     fun stop() {
         if (!isRecording) return
         Log.i(TAG, "Stopping recording")
+        isStopping = true
         isRecording = false
         cleanup()
         onStopped?.invoke()
@@ -161,6 +164,7 @@ class ScreenRecorder(
     fun isActive(): Boolean = isRecording
 
     private fun cleanup() {
+        isStopping = true
         try {
             virtualDisplay?.release()
         } catch (e: Exception) {

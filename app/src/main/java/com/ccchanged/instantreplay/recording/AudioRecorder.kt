@@ -36,6 +36,7 @@ class AudioRecorder(
     private var recordThread: Thread? = null
     private var callbackThread: HandlerThread? = null
     @Volatile private var isRecording = false
+    @Volatile private var isStopping = false
 
     // Free input buffer indices handed to us by the encoder's async callback.
     private val inputBufferQueue = java.util.concurrent.LinkedBlockingQueue<Int>()
@@ -45,6 +46,7 @@ class AudioRecorder(
     @SuppressLint("MissingPermission")
     fun start() {
         if (isRecording) return
+        isStopping = false
         Log.i(TAG, "Starting AudioRecorder...")
 
         try {
@@ -102,7 +104,7 @@ class AudioRecorder(
                     index: Int,
                     info: MediaCodec.BufferInfo,
                 ) {
-                    if (!isRecording) return
+                    if (isStopping) return
                     try {
                         val buffer = codec.getOutputBuffer(index) ?: return
                         if (info.size > 0) {
@@ -129,7 +131,7 @@ class AudioRecorder(
                 }
 
                 override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-                    if (!isRecording) return
+                    if (isStopping) return
                     Log.i(TAG, "Audio output format changed: $format")
                     val csd0 = format.getByteBuffer("csd-0")?.let { buf ->
                         ByteArray(buf.remaining()).also { buf.duplicate().get(it) }
@@ -184,6 +186,7 @@ class AudioRecorder(
     fun stop() {
         if (!isRecording) return
         Log.i(TAG, "Stopping AudioRecorder...")
+        isStopping = true
         isRecording = false
         cleanup()
     }
@@ -191,6 +194,7 @@ class AudioRecorder(
     fun isActive(): Boolean = isRecording
 
     private fun cleanup() {
+        isStopping = true
         isRecording = false
         try {
             audioRecord?.stop()
