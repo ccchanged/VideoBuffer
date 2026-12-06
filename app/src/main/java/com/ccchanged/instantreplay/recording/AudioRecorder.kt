@@ -102,6 +102,7 @@ class AudioRecorder(
                     index: Int,
                     info: MediaCodec.BufferInfo,
                 ) {
+                    if (!isRecording) return
                     try {
                         val buffer = codec.getOutputBuffer(index) ?: return
                         if (info.size > 0) {
@@ -128,6 +129,7 @@ class AudioRecorder(
                 }
 
                 override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                    if (!isRecording) return
                     Log.i(TAG, "Audio output format changed: $format")
                     val csd0 = format.getByteBuffer("csd-0")?.let { buf ->
                         ByteArray(buf.remaining()).also { buf.duplicate().get(it) }
@@ -212,7 +214,15 @@ class AudioRecorder(
         }
         encoder = null
 
-        callbackThread?.quitSafely()
+        val cbThread = callbackThread
         callbackThread = null
+        cbThread?.quitSafely()
+        if (cbThread != null && Thread.currentThread() !== cbThread) {
+            try {
+                cbThread.join(500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 }

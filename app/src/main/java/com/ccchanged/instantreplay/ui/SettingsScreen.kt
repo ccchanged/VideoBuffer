@@ -25,24 +25,21 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ccchanged.instantreplay.recording.EncoderSize
+import com.ccchanged.instantreplay.recording.ResolutionPreset
 import com.ccchanged.instantreplay.ui.components.ObsPanel
 import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
 import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
 import kotlin.math.roundToInt
 
 data class RecordingSettings(
-    val widthIndex: Int = 1,                           // Index into resolution options
-    val fps: Int = DEFAULT_FPS,                        // 5..60 fps in steps of 5
-    val bitrateMbps: Int = DEFAULT_BITRATE_MBPS,       // 1..100 Mbps
-    val durationSec: Int = DEFAULT_DURATION_SEC,       // Replay duration in seconds
+    val resolutionPreset: ResolutionPreset = ResolutionPreset.DEFAULT, // Dynamic short-edge preset
+    val fps: Int = DEFAULT_FPS,                                        // 5..60 fps in steps of 5
+    val bitrateMbps: Int = DEFAULT_BITRATE_MBPS,                       // 1..100 Mbps
+    val durationSec: Int = DEFAULT_DURATION_SEC,                       // Replay duration in seconds
 ) {
     companion object {
-        // Sensible presets — only commonly supported configurations.
-        val RESOLUTIONS = listOf(
-            "640x360" to (640 to 360),
-            "1280x720" to (1280 to 720),
-            "1920x1080" to (1920 to 1080),
-        )
+        val RESOLUTION_PRESETS = ResolutionPreset.entries
 
         const val MIN_FPS = 5
         const val MAX_FPS = 60
@@ -69,11 +66,6 @@ data class RecordingSettings(
             if (value in DURATION_OPTIONS) value else DEFAULT_DURATION_SEC
     }
 
-    private val safeWidthIndex: Int
-        get() = widthIndex.coerceIn(0, RESOLUTIONS.lastIndex)
-
-    val width: Int get() = RESOLUTIONS[safeWidthIndex].second.first
-    val height: Int get() = RESOLUTIONS[safeWidthIndex].second.second
     val bitrate: Int get() = normalizeBitrateMbps(bitrateMbps) * 1_000_000
 }
 
@@ -81,6 +73,7 @@ data class RecordingSettings(
 @Composable
 fun SettingsScreen(
     settings: RecordingSettings,
+    resolvedEncoderSize: EncoderSize,
     isRecording: Boolean,
     internalAudio: Boolean,
     regularLogging: Boolean,
@@ -93,6 +86,9 @@ fun SettingsScreen(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     var current by remember { mutableStateOf(settings) }
+    LaunchedEffect(settings) {
+        current = settings
+    }
     val focusManager = LocalFocusManager.current
     var bitrateInput by remember {
         val initial = RecordingSettings.normalizeBitrateMbps(settings.bitrateMbps).toString()
@@ -133,14 +129,26 @@ fun SettingsScreen(
             }
 
             // Video encoder panel.
-            ObsPanel(title = "Video Output") {
+            ObsPanel(
+                title = "Video Output",
+                headerTrailing = {
+                    Text(
+                        text = "${resolvedEncoderSize.width}×${resolvedEncoderSize.height}",
+                        color = VideoBufferColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                },
+            ) {
                 SettingDropdown(
-                    label = "Resolution",
-                    options = RecordingSettings.RESOLUTIONS.map { it.first },
-                    selectedIndex = current.widthIndex,
+                    label = "Resolution Quality",
+                    options = RecordingSettings.RESOLUTION_PRESETS.map { it.label },
+                    selectedIndex = RecordingSettings.RESOLUTION_PRESETS.indexOf(current.resolutionPreset)
+                        .coerceAtLeast(0),
                     enabled = !isRecording,
                     onSelected = { idx ->
-                        current = current.copy(widthIndex = idx)
+                        val preset = RecordingSettings.RESOLUTION_PRESETS[idx]
+                        current = current.copy(resolutionPreset = preset)
                         onSettingsChanged(current)
                     },
                 )
@@ -582,6 +590,7 @@ private fun SettingsScreenPreview() {
     InstantReplayTheme {
         SettingsScreen(
             settings = RecordingSettings(),
+            resolvedEncoderSize = EncoderSize(1554, 720),
             isRecording = false,
             internalAudio = true,
             regularLogging = true,

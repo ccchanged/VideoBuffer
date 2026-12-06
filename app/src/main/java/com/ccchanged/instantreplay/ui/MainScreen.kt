@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ccchanged.instantreplay.recording.EncoderSize
+import com.ccchanged.instantreplay.recording.ResolutionPreset
 import com.ccchanged.instantreplay.recording.StorageGuard
 import com.ccchanged.instantreplay.ui.components.ObsPanel
 import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
@@ -55,6 +57,7 @@ fun MainScreen(
     isExporting: Boolean,
     telemetry: BufferTelemetry,
     settings: RecordingSettings,
+    encoderSize: EncoderSize,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onSaveReplay: () -> Unit,
@@ -73,6 +76,7 @@ fun MainScreen(
             isExporting = isExporting,
             telemetry = telemetry,
             settings = settings,
+            encoderSize = encoderSize,
         )
 
         HorizontalDivider(thickness = 1.dp, color = VideoBufferColors.Divider)
@@ -107,6 +111,7 @@ fun MainScreen(
                 isExporting = isExporting,
                 telemetry = telemetry,
                 settings = settings,
+                encoderSize = encoderSize,
             )
         }
     }
@@ -118,6 +123,7 @@ private fun VideoBufferTopBar(
     isExporting: Boolean,
     telemetry: BufferTelemetry,
     settings: RecordingSettings,
+    encoderSize: EncoderSize,
 ) {
     val dotColor by animateColorAsState(
         targetValue = when {
@@ -190,7 +196,7 @@ private fun VideoBufferTopBar(
             border = BorderStroke(1.dp, VideoBufferColors.Border),
         ) {
             Text(
-                text = "${settings.width}×${settings.height} · ${settings.fps} FPS",
+                text = "${encoderSize.width}×${encoderSize.height} · ${settings.fps} FPS",
                 color = VideoBufferColors.TextSecondary,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
@@ -484,6 +490,7 @@ private fun PerformanceInfoPanel(
     isExporting: Boolean,
     telemetry: BufferTelemetry,
     settings: RecordingSettings,
+    encoderSize: EncoderSize,
 ) {
     val encodingStatus = when {
         telemetry.bufferState == 3 -> "Error"
@@ -513,7 +520,7 @@ private fun PerformanceInfoPanel(
                 )
                 MetricCell(
                     label = "Video Resolution",
-                    value = "${settings.width}×${settings.height}",
+                    value = "${encoderSize.width}×${encoderSize.height}",
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -637,11 +644,12 @@ private fun MainScreenPreview() {
                 availableStorageBytes = 42L * 1024L * 1024L * 1024L,
             ),
             settings = RecordingSettings(
-                widthIndex = 1,
+                resolutionPreset = ResolutionPreset.P720,
                 fps = 30,
                 bitrateMbps = 8,
                 durationSec = 60,
             ),
+            encoderSize = EncoderSize(1554, 720),
             onStartRecording = {},
             onStopRecording = {},
             onSaveReplay = {},

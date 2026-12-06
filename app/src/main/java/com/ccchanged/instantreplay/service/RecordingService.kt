@@ -7,39 +7,46 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Binder
+import android.os.Handler
 import android.os.IBinder
-import android.util.DisplayMetrics
+import android.os.Looper
 import android.util.Log
-import android.view.WindowManager
+import android.view.Display
 import com.ccchanged.instantreplay.App
 import com.ccchanged.instantreplay.MainActivity
 import com.ccchanged.instantreplay.R
 import com.ccchanged.instantreplay.bridge.NativeBridge
 import com.ccchanged.instantreplay.recording.AudioRecorder
+import com.ccchanged.instantreplay.recording.DisplayResolution
 import com.ccchanged.instantreplay.recording.ReplayExporter
+import com.ccchanged.instantreplay.recording.ResolutionPreset
 import com.ccchanged.instantreplay.recording.ScreenRecorder
 import com.ccchanged.instantreplay.recording.StorageGuard
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
  * Foreground service that maintains the screen recording and internal audio session.
  *
- * Holds the MediaProjection, manages ScreenRecorder and AudioRecorder, and keeps
- * the process alive while recording in the background.
+ * Holds the MediaProjection, manages ScreenRecorder and AudioRecorder, monitors
+ * display/orientation changes so capture dimensions and buffer segments stay
+ * consistent, and keeps the process alive while recording in the background.
  */
 class RecordingService : Service() {
 
     companion object {
         private const val TAG = "RecordingService"
+        private const val RECONFIGURE_DEBOUNCE_MS = 150L
+
         const val ACTION_START = "com.ccchanged.instantreplay.START"
         const val ACTION_STOP = "com.ccchanged.instantreplay.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
-        const val EXTRA_WIDTH = "width"
-        const val EXTRA_HEIGHT = "height"
+        const val EXTRA_RESOLUTION_PRESET = "resolution_preset"
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE = "bitrate"
         const val EXTRA_MAX_DURATION = "max_duration"
@@ -51,27 +58,70 @@ class RecordingService : Service() {
     }
 
     private val binder = LocalBinder()
+    private val pipelineLock = Any()
+    private val lifecycleExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "RecordingLifecycle")
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var projection: MediaProjection? = null
     private var recorder: ScreenRecorder? = null
     private var audioRecorder: AudioRecorder? = null
+    private var displayManager: DisplayManager? = null
+    private var displayListenerRegistered = false
+
+    @Volatile
     private var isRecording = false
+
+    @Volatile
+    private var isDestroyed = false
 
     @Volatile
     var isExporting = false
         private set
 
-    // Recording parameters (saved for restart on config changes).
+    // Active recording configuration and resolved dimensions for the current orientation.
+    private var activePreset: ResolutionPreset = ResolutionPreset.DEFAULT
     private var recordWidth = 0
     private var recordHeight = 0
-    private var recordFps = 0
-    private var recordBitrate = 0
+    private var recordFps = 30
+    private var recordBitrate = 8_000_000
     private var maxDurationSec = 60
     private var recordInternalAudio = false
 
-    /** Callback to notify the activity of state changes. */
+    @Volatile
+    var currentWidth: Int = 0
+        private set
+
+    @Volatile
+    var currentHeight: Int = 0
+        private set
+
+    /** Callbacks to notify the activity of state and dimension changes. */
     var onStateChanged: ((Boolean) -> Unit)? = null
     var onRecordingError: ((String) -> Unit)? = null
     var onExportStateChanged: ((Boolean, String?) -> Unit)? = null
+    var onDimensionsChanged: ((Int, Int) -> Unit)? = null
+
+    private val reconfigureRunnable = Runnable {
+        if (isRecording && !isDestroyed) {
+            lifecycleExecutor.execute {
+                reconfigureIfNeeded()
+            }
+        }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                scheduleReconfigureForDisplayChange()
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -80,96 +130,191 @@ class RecordingService : Service() {
             ACTION_START -> {
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                recordWidth = intent.getIntExtra(EXTRA_WIDTH, 1280)
-                recordHeight = intent.getIntExtra(EXTRA_HEIGHT, 720)
-                recordFps = intent.getIntExtra(EXTRA_FPS, 30)
-                recordBitrate = intent.getIntExtra(EXTRA_BITRATE, 8_000_000)
-                maxDurationSec = intent.getIntExtra(EXTRA_MAX_DURATION, 60)
-                recordInternalAudio = intent.getBooleanExtra(EXTRA_INTERNAL_AUDIO, false)
+                val presetShortEdge = intent.getIntExtra(
+                    EXTRA_RESOLUTION_PRESET,
+                    ResolutionPreset.DEFAULT.shortEdgePx,
+                )
+                val preset = ResolutionPreset.fromShortEdge(presetShortEdge)
+                val fps = intent.getIntExtra(EXTRA_FPS, 30)
+                val bitrate = intent.getIntExtra(EXTRA_BITRATE, 8_000_000)
+                val maxDuration = intent.getIntExtra(EXTRA_MAX_DURATION, 60)
+                val internalAudio = intent.getBooleanExtra(EXTRA_INTERNAL_AUDIO, false)
 
                 startForeground(App.NOTIFICATION_ID, createNotification())
-                startRecording(resultCode, resultData)
+                lifecycleExecutor.execute {
+                    startRecording(
+                        resultCode = resultCode,
+                        resultData = resultData,
+                        preset = preset,
+                        fps = fps,
+                        bitrate = bitrate,
+                        durationSec = maxDuration,
+                        internalAudio = internalAudio,
+                    )
+                }
             }
             ACTION_STOP -> {
-                stopRecordingImmediately()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                mainHandler.removeCallbacks(reconfigureRunnable)
+                isRecording = false
+                lifecycleExecutor.execute {
+                    stopRecordingImmediately()
+                    mainHandler.post {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startRecording(resultCode: Int, resultData: Intent?) {
-        if (isRecording) return
+    private fun startRecording(
+        resultCode: Int,
+        resultData: Intent?,
+        preset: ResolutionPreset,
+        fps: Int,
+        bitrate: Int,
+        durationSec: Int,
+        internalAudio: Boolean,
+    ) {
+        synchronized(pipelineLock) {
+            if (isRecording || isDestroyed) return
 
-        // 1. Storage Guard check: must have at least 1 GB free space.
-        if (!StorageGuard.hasSufficientStorage(this)) {
-            val freeMb = StorageGuard.getAvailableBytes(this) / (1024 * 1024)
-            val msg = "Insufficient storage: only ${freeMb} MB free (minimum 1 GB required)."
-            Log.e(TAG, msg)
-            onRecordingError?.invoke(msg)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return
-        }
-
-        if (resultData == null) {
-            Log.e(TAG, "No result data for MediaProjection")
-            onRecordingError?.invoke("Permission denied")
-            return
-        }
-
-        // Initialize the Rust buffer.
-        NativeBridge.nativeInit(maxDurationSec)
-
-        // Create MediaProjection.
-        val projManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val proj = projManager.getMediaProjection(resultCode, resultData)
-        if (proj == null) {
-            Log.e(TAG, "Failed to create MediaProjection")
-            onRecordingError?.invoke("MediaProjection unavailable")
-            return
-        }
-
-        proj.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                Log.w(TAG, "MediaProjection stopped by system")
-                handleRecordingStop()
+            // 1. Storage Guard check: must have at least 1 GB free space.
+            if (!StorageGuard.hasSufficientStorage(this)) {
+                val freeMb = StorageGuard.getAvailableBytes(this) / (1024 * 1024)
+                val msg = "Insufficient storage: only ${freeMb} MB free (minimum 1 GB required)."
+                Log.e(TAG, msg)
+                onRecordingError?.invoke(msg)
+                mainHandler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return
             }
-        }, null)
 
-        projection = proj
+            if (resultData == null) {
+                Log.e(TAG, "No result data for MediaProjection")
+                onRecordingError?.invoke("Permission denied")
+                mainHandler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return
+            }
 
-        // Get display density for VirtualDisplay.
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getMetrics(metrics)
+            activePreset = preset
+            recordFps = fps
+            recordBitrate = bitrate
+            maxDurationSec = durationSec
+            recordInternalAudio = internalAudio
 
-        // Create and start video recorder.
+            val profile = DisplayResolution.getCaptureProfile(this)
+            val resolvedSize = DisplayResolution.resolveEncoderSize(this, preset, profile)
+            recordWidth = resolvedSize.width
+            recordHeight = resolvedSize.height
+            currentWidth = resolvedSize.width
+            currentHeight = resolvedSize.height
+
+            // 2. Initialize a clean Rust buffer without interrupting any prior export snapshot.
+            ReplayExporter.withSnapshotLock {
+                ReplayExporter.clearCodecConfig()
+                NativeBridge.nativeDestroy()
+                NativeBridge.nativeInit(maxDurationSec)
+            }
+
+            // 3. Create MediaProjection.
+            val projManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val proj = projManager.getMediaProjection(resultCode, resultData)
+            if (proj == null) {
+                Log.e(TAG, "Failed to create MediaProjection")
+                NativeBridge.nativeDestroy()
+                onRecordingError?.invoke("MediaProjection unavailable")
+                mainHandler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return
+            }
+
+            proj.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    Log.w(TAG, "MediaProjection stopped by system")
+                    mainHandler.removeCallbacks(reconfigureRunnable)
+                    isRecording = false
+                    if (!isDestroyed) {
+                        lifecycleExecutor.execute {
+                            synchronized(pipelineLock) {
+                                if (projection === proj) {
+                                    stopRecordingLocked(notifyState = true)
+                                }
+                            }
+                            mainHandler.post {
+                                stopForeground(STOP_FOREGROUND_REMOVE)
+                                stopSelf()
+                            }
+                        }
+                    }
+                }
+            }, mainHandler)
+
+            projection = proj
+
+            if (!startCapturePipelinesLocked(proj, resolvedSize.width, resolvedSize.height, profile.densityDpi)) {
+                stopRecordingLocked(notifyState = true)
+                mainHandler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return
+            }
+
+            registerDisplayListener()
+            isRecording = true
+            onDimensionsChanged?.invoke(resolvedSize.width, resolvedSize.height)
+            onStateChanged?.invoke(true)
+            Log.i(
+                TAG,
+                "Recording started: preset=${preset.label}, native=${profile.nativeWidth}x${profile.nativeHeight}, encoder=${resolvedSize.width}x${resolvedSize.height} @ ${recordFps}fps (internal audio: $recordInternalAudio)"
+            )
+        }
+    }
+
+    private fun startCapturePipelinesLocked(
+        proj: MediaProjection,
+        width: Int,
+        height: Int,
+        densityDpi: Int,
+    ): Boolean {
         val rec = ScreenRecorder(
             projection = proj,
-            width = recordWidth,
-            height = recordHeight,
-            densityDpi = metrics.densityDpi,
+            width = width,
+            height = height,
+            densityDpi = densityDpi,
             fps = recordFps,
             bitrate = recordBitrate,
         )
 
         rec.onError = { e ->
             Log.e(TAG, "Recording error", e)
-            handleRecordingStop()
+            isRecording = false
+            onStateChanged?.invoke(false)
             onRecordingError?.invoke(e.message ?: "Unknown error")
         }
 
         rec.onStopped = {
-            handleRecordingStop()
+            if (!isRecording) {
+                onStateChanged?.invoke(false)
+            }
         }
 
         rec.start()
+        if (!rec.isActive()) {
+            recorder = null
+            return false
+        }
         recorder = rec
 
-        // Create and start audio recorder if enabled.
         if (recordInternalAudio) {
             val audioRec = AudioRecorder(proj)
             audioRec.onError = { e ->
@@ -179,17 +324,70 @@ class RecordingService : Service() {
             audioRecorder = audioRec
         }
 
-        isRecording = true
-        onStateChanged?.invoke(true)
-        Log.i(
-            TAG,
-            "Recording started: ${recordWidth}x${recordHeight} @ ${recordFps}fps (internal audio: $recordInternalAudio)"
-        )
+        return true
     }
 
-    private fun handleRecordingStop() {
-        isRecording = false
-        onStateChanged?.invoke(false)
+    private fun scheduleReconfigureForDisplayChange() {
+        if (!isRecording || isDestroyed) return
+        mainHandler.removeCallbacks(reconfigureRunnable)
+        mainHandler.postDelayed(reconfigureRunnable, RECONFIGURE_DEBOUNCE_MS)
+    }
+
+    private fun reconfigureIfNeeded() {
+        synchronized(pipelineLock) {
+            val proj = projection
+            if (!isRecording || isDestroyed || proj == null) return
+
+            val profile = DisplayResolution.getCaptureProfile(this)
+            val nextSize = DisplayResolution.resolveEncoderSize(this, activePreset, profile)
+
+            if (nextSize.width == recordWidth && nextSize.height == recordHeight) {
+                return
+            }
+
+            Log.i(
+                TAG,
+                "Display dimensions changed (${recordWidth}x${recordHeight} -> ${nextSize.width}x${nextSize.height}, native=${profile.nativeWidth}x${profile.nativeHeight}); restarting replay buffer"
+            )
+
+            // 1. Stop old video & audio pipelines completely so old frames cannot enter the new buffer.
+            // Keep MediaProjection alive for silent automatic restart.
+            recorder?.stop()
+            recorder = null
+            audioRecorder?.stop()
+            audioRecorder = null
+
+            // 2. Discard old segments atomically without interrupting any in-flight export snapshot.
+            ReplayExporter.withSnapshotLock {
+                ReplayExporter.clearCodecConfig()
+                NativeBridge.nativeDestroy()
+                NativeBridge.nativeInit(maxDurationSec)
+            }
+
+            // 3. Reconfigure and restart with the new orientation dimensions.
+            recordWidth = nextSize.width
+            recordHeight = nextSize.height
+            currentWidth = nextSize.width
+            currentHeight = nextSize.height
+
+            val started = startCapturePipelinesLocked(
+                proj = proj,
+                width = nextSize.width,
+                height = nextSize.height,
+                densityDpi = profile.densityDpi,
+            )
+            if (started) {
+                onDimensionsChanged?.invoke(nextSize.width, nextSize.height)
+                Log.i(TAG, "Replay buffer restarted at ${nextSize.width}x${nextSize.height}")
+            } else {
+                stopRecordingLocked(notifyState = true)
+                onRecordingError?.invoke("Failed to restart capture after orientation change")
+                mainHandler.post {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
     }
 
     /**
@@ -197,11 +395,18 @@ class RecordingService : Service() {
      */
     fun saveReplay(
         durationSec: Int = maxDurationSec,
-        width: Int = recordWidth,
-        height: Int = recordHeight,
-        onComplete: ((String?) -> Unit)? = null
+        onComplete: ((String?) -> Unit)? = null,
     ) {
         if (isExporting) return
+
+        val (exportWidth, exportHeight) = synchronized(pipelineLock) {
+            recordWidth to recordHeight
+        }
+        if (exportWidth <= 0 || exportHeight <= 0) {
+            onComplete?.invoke(null)
+            return
+        }
+
         isExporting = true
         onExportStateChanged?.invoke(true, "Exporting…")
         updateNotification("Saving replay…")
@@ -212,8 +417,8 @@ class RecordingService : Service() {
                 savedPath = ReplayExporter.export(
                     context = applicationContext,
                     durationSec = durationSec,
-                    width = width,
-                    height = height
+                    width = exportWidth,
+                    height = exportHeight,
                 )
                 Log.i(TAG, "Replay exported: $savedPath")
             } catch (e: Exception) {
@@ -231,31 +436,71 @@ class RecordingService : Service() {
     }
 
     fun stopRecordingImmediately() {
+        mainHandler.removeCallbacks(reconfigureRunnable)
+        synchronized(pipelineLock) {
+            stopRecordingLocked(notifyState = true)
+        }
+    }
+
+    private fun stopRecordingLocked(notifyState: Boolean) {
+        unregisterDisplayListener()
+        isRecording = false
         recorder?.stop()
         recorder = null
         audioRecorder?.stop()
         audioRecorder = null
-        projection?.stop()
+        try {
+            projection?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error stopping MediaProjection", e)
+        }
         projection = null
-        isRecording = false
-        NativeBridge.nativeDestroy()
-        onStateChanged?.invoke(false)
+        recordWidth = 0
+        recordHeight = 0
+        currentWidth = 0
+        currentHeight = 0
+        ReplayExporter.withSnapshotLock {
+            ReplayExporter.clearCodecConfig()
+            NativeBridge.nativeDestroy()
+        }
+        if (notifyState) {
+            onStateChanged?.invoke(false)
+        }
         Log.i(TAG, "Recording stopped immediately")
-    }
-
-    fun stopRecording() {
-        stopRecordingImmediately()
     }
 
     fun isRecordingActive(): Boolean = isRecording && recorder?.isActive() == true
 
+    private fun registerDisplayListener() {
+        if (displayListenerRegistered) return
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        displayManager = dm
+        dm.registerDisplayListener(displayListener, mainHandler)
+        displayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!displayListenerRegistered) return
+        try {
+            displayManager?.unregisterDisplayListener(displayListener)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error unregistering DisplayListener", e)
+        }
+        displayListenerRegistered = false
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        Log.d(TAG, "Configuration changed, recording continues at fixed resolution")
+        scheduleReconfigureForDisplayChange()
     }
 
     override fun onDestroy() {
-        stopRecordingImmediately()
+        isDestroyed = true
+        mainHandler.removeCallbacks(reconfigureRunnable)
+        synchronized(pipelineLock) {
+            stopRecordingLocked(notifyState = false)
+        }
+        lifecycleExecutor.shutdownNow()
         super.onDestroy()
     }
 

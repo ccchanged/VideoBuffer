@@ -25,6 +25,10 @@ object ReplayExporter {
     private const val TAG = "ReplayExporter"
     private const val MIME_TYPE = MediaFormat.MIMETYPE_VIDEO_AVC
 
+    // Lock protecting atomic capture of live codec config headers alongside nativeBeginExport()
+    // vs. buffer reset on orientation changes. Never held during file/muxer I/O.
+    private val snapshotLock = Any()
+
     // H.264 header from the encoder's output format (set by ScreenRecorder).
     @Volatile private var sps: ByteArray? = null
     @Volatile private var pps: ByteArray? = null
@@ -42,6 +46,16 @@ object ReplayExporter {
     fun setAudioCodecConfig(csd0: ByteArray?) {
         this.audioCsd0 = csd0
     }
+
+    /** Clear cached live codec configs before restarting the capture pipeline. */
+    fun clearCodecConfig() {
+        this.sps = null
+        this.pps = null
+        this.audioCsd0 = null
+    }
+
+    /** Execute buffer lifecycle reset atomically with export snapshot initialization. */
+    fun <T> withSnapshotLock(block: () -> T): T = synchronized(snapshotLock) { block() }
 
     /**
      * Export the replay buffer to an MP4 file.
@@ -61,14 +75,36 @@ object ReplayExporter {
         width: Int,
         height: Int,
     ): String? {
-        val frameCount = NativeBridge.nativeBeginExport(durationSec)
-        if (frameCount <= 0) {
-            Log.w(TAG, "No video frames to export")
-            return null
+        val frameCount: Int
+        val audioFrameCount: Int
+        val spsBytes: ByteArray?
+        val ppsBytes: ByteArray?
+        val bufferedVideoConfig: ByteArray?
+        val resolvedAudioCsd0: ByteArray?
+
+        synchronized(snapshotLock) {
+            frameCount = NativeBridge.nativeBeginExport(durationSec)
+            if (frameCount <= 0) {
+                Log.w(TAG, "No video frames to export")
+                return null
+            }
+
+            audioFrameCount = NativeBridge.nativeGetExportAudioFrameCount()
+            spsBytes = sps?.copyOf()
+            ppsBytes = pps?.copyOf()
+            bufferedVideoConfig = if (spsBytes == null || ppsBytes == null) {
+                NativeBridge.nativeGetExportCodecConfig()
+            } else {
+                null
+            }
+            resolvedAudioCsd0 = if (audioFrameCount > 0) {
+                audioCsd0?.copyOf() ?: NativeBridge.nativeGetExportAudioCodecConfig()
+            } else {
+                null
+            }
         }
 
-        val audioFrameCount = NativeBridge.nativeGetExportAudioFrameCount()
-        Log.i(TAG, "Exporting $frameCount video frames, $audioFrameCount audio frames")
+        Log.i(TAG, "Exporting $frameCount video frames, $audioFrameCount audio frames (${width}x${height})")
 
         // Create a temporary file first, then copy to MediaStore on success.
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -85,16 +121,13 @@ object ReplayExporter {
 
             // 1. Set up video track: SPS as csd-0 and PPS as csd-1.
             val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height)
-            val spsBytes = sps
-            val ppsBytes = pps
             if (spsBytes != null && ppsBytes != null) {
                 format.setByteBuffer("csd-0", ByteBuffer.wrap(spsBytes))
                 format.setByteBuffer("csd-1", ByteBuffer.wrap(ppsBytes))
             } else {
                 Log.w(TAG, "No SPS/PPS from encoder format, using buffered codec config")
-                val codecConfig = NativeBridge.nativeGetExportCodecConfig()
-                if (codecConfig != null) {
-                    format.setByteBuffer("csd-0", ByteBuffer.wrap(codecConfig))
+                if (bufferedVideoConfig != null) {
+                    format.setByteBuffer("csd-0", ByteBuffer.wrap(bufferedVideoConfig))
                 }
             }
             videoTrack = muxer.addTrack(format)
@@ -102,9 +135,8 @@ object ReplayExporter {
             // 2. Set up audio track if audio frames are present.
             if (audioFrameCount > 0) {
                 val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2)
-                val csd0 = audioCsd0 ?: NativeBridge.nativeGetExportAudioCodecConfig()
-                if (csd0 != null) {
-                    audioFormat.setByteBuffer("csd-0", ByteBuffer.wrap(csd0))
+                if (resolvedAudioCsd0 != null) {
+                    audioFormat.setByteBuffer("csd-0", ByteBuffer.wrap(resolvedAudioCsd0))
                 }
                 audioTrack = muxer.addTrack(audioFormat)
                 Log.i(TAG, "Added audio track to muxer")

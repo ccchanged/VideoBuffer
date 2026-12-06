@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.IBinder
@@ -29,7 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.ccchanged.instantreplay.bridge.NativeBridge
 import com.ccchanged.instantreplay.recording.DebugLogger
+import com.ccchanged.instantreplay.recording.DisplayResolution
+import com.ccchanged.instantreplay.recording.EncoderSize
 import com.ccchanged.instantreplay.recording.ReplayExporter
+import com.ccchanged.instantreplay.recording.ResolutionPreset
 import com.ccchanged.instantreplay.recording.StorageGuard
 import com.ccchanged.instantreplay.service.RecordingService
 import com.ccchanged.instantreplay.ui.BufferTelemetry
@@ -49,6 +53,7 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
         private const val PREFS_NAME = "instant_replay_prefs"
         private const val KEY_WIDTH_IDX = "width_index"
+        private const val KEY_RESOLUTION_PRESET = "resolution_preset"
         private const val KEY_FPS_IDX = "fps_index"
         private const val KEY_BITRATE_IDX = "bitrate_index"
         private const val KEY_DURATION_IDX = "duration_index"
@@ -62,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var isRecording = mutableStateOf(false)
     private var isExporting = mutableStateOf(false)
     private var bufferTelemetry = mutableStateOf(BufferTelemetry())
+    private var encoderSize = mutableStateOf(EncoderSize(1280, 720))
     private var exportMessage = mutableStateOf<String?>(null)
     private var currentDestination = mutableStateOf(AppDestination.Record)
     private var settings = mutableStateOf(RecordingSettings())
@@ -81,23 +87,45 @@ class MainActivity : ComponentActivity() {
             serviceBound = true
 
             service.onStateChanged = { recording ->
-                isRecording.value = recording
-                if (recording) startBufferPolling()
+                runOnUiThread {
+                    isRecording.value = recording
+                    if (recording) {
+                        startBufferPolling()
+                    } else {
+                        updateResolvedDimensions()
+                    }
+                }
             }
             service.onRecordingError = { msg ->
-                isRecording.value = false
-                exportMessage.value = "Error: $msg"
+                runOnUiThread {
+                    isRecording.value = false
+                    exportMessage.value = "Error: $msg"
+                }
             }
             service.onExportStateChanged = { exporting, msg ->
-                isExporting.value = exporting
-                if (msg != null) {
-                    exportMessage.value = msg
+                runOnUiThread {
+                    isExporting.value = exporting
+                    if (msg != null) {
+                        exportMessage.value = msg
+                    }
+                }
+            }
+            service.onDimensionsChanged = { width, height ->
+                runOnUiThread {
+                    if (width > 0 && height > 0) {
+                        encoderSize.value = EncoderSize(width, height)
+                    }
                 }
             }
 
             // Sync state if service was already running.
             isRecording.value = service.isRecordingActive()
             isExporting.value = service.isExporting
+            if (isRecording.value && service.currentWidth > 0 && service.currentHeight > 0) {
+                encoderSize.value = EncoderSize(service.currentWidth, service.currentHeight)
+            } else {
+                updateResolvedDimensions()
+            }
             if (isRecording.value) startBufferPolling()
         }
 
@@ -135,6 +163,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         loadSettings()
+        updateResolvedDimensions()
         regularLogging.value = DebugLogger.isRegularEnabled
         debugLogging.value = DebugLogger.isEnabled
         bufferTelemetry.value = BufferTelemetry(
@@ -146,6 +175,7 @@ class MainActivity : ComponentActivity() {
                 val recording by isRecording
                 val exporting by isExporting
                 val telemetry by bufferTelemetry
+                val currentEncoderSize by encoderSize
                 val message by exportMessage
                 val destination by currentDestination
                 val currentSettings by settings
@@ -186,6 +216,7 @@ class MainActivity : ComponentActivity() {
                                         isExporting = exporting,
                                         telemetry = telemetry,
                                         settings = currentSettings,
+                                        encoderSize = currentEncoderSize,
                                         onStartRecording = { onStartRecordingClicked() },
                                         onStopRecording = { stopRecording() },
                                         onSaveReplay = { saveReplay() },
@@ -196,6 +227,7 @@ class MainActivity : ComponentActivity() {
                                 AppDestination.Settings -> {
                                     SettingsScreen(
                                         settings = currentSettings,
+                                        resolvedEncoderSize = currentEncoderSize,
                                         isRecording = recording,
                                         internalAudio = audioEnabled,
                                         regularLogging = regularEnabled,
@@ -203,6 +235,7 @@ class MainActivity : ComponentActivity() {
                                         onSettingsChanged = { newSettings ->
                                             settings.value = newSettings
                                             saveSettings(newSettings)
+                                            updateResolvedDimensions()
                                         },
                                         onInternalAudioChanged = { enabled ->
                                             internalAudio.value = enabled
@@ -230,11 +263,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        updateResolvedDimensions()
         thread(name = "TelemetryRefresh") {
             refreshTelemetry()
         }
         val intent = Intent(this, RecordingService::class.java)
         bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateResolvedDimensions()
     }
 
     override fun onStop() {
@@ -283,8 +322,7 @@ class MainActivity : ComponentActivity() {
             action = RecordingService.ACTION_START
             putExtra(RecordingService.EXTRA_RESULT_CODE, resultCode)
             putExtra(RecordingService.EXTRA_RESULT_DATA, data)
-            putExtra(RecordingService.EXTRA_WIDTH, s.width)
-            putExtra(RecordingService.EXTRA_HEIGHT, s.height)
+            putExtra(RecordingService.EXTRA_RESOLUTION_PRESET, s.resolutionPreset.shortEdgePx)
             putExtra(RecordingService.EXTRA_FPS, s.fps)
             putExtra(RecordingService.EXTRA_BITRATE, s.bitrate)
             putExtra(RecordingService.EXTRA_MAX_DURATION, s.durationSec)
@@ -321,8 +359,6 @@ class MainActivity : ComponentActivity() {
         if (service != null && serviceBound) {
             service.saveReplay(
                 durationSec = s.durationSec,
-                width = s.width,
-                height = s.height
             ) { path ->
                 runOnUiThread {
                     exportMessage.value = if (path != null) {
@@ -337,12 +373,13 @@ class MainActivity : ComponentActivity() {
             isExporting.value = true
             exportMessage.value = "Exporting…"
             val ctx = applicationContext
+            val fallbackSize = encoderSize.value
             thread {
                 val path = ReplayExporter.export(
                     context = ctx,
                     durationSec = s.durationSec,
-                    width = s.width,
-                    height = s.height,
+                    width = fallbackSize.width,
+                    height = fallbackSize.height,
                 )
                 runOnUiThread {
                     isExporting.value = false
@@ -354,6 +391,20 @@ class MainActivity : ComponentActivity() {
                 }
                 refreshTelemetry()
             }
+        }
+    }
+
+    private fun updateResolvedDimensions() {
+        val service = recordingService
+        if (service != null && serviceBound && service.isRecordingActive() &&
+            service.currentWidth > 0 && service.currentHeight > 0
+        ) {
+            encoderSize.value = EncoderSize(service.currentWidth, service.currentHeight)
+        } else {
+            encoderSize.value = DisplayResolution.resolveEncoderSize(
+                context = this,
+                preset = settings.value.resolutionPreset,
+            )
         }
     }
 
@@ -399,8 +450,15 @@ class MainActivity : ComponentActivity() {
 
     private fun loadSettings() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val widthIndex = prefs.getInt(KEY_WIDTH_IDX, 1)
-            .coerceIn(0, RecordingSettings.RESOLUTIONS.lastIndex)
+        val resolutionPreset = if (prefs.contains(KEY_RESOLUTION_PRESET)) {
+            ResolutionPreset.fromShortEdge(
+                prefs.getInt(KEY_RESOLUTION_PRESET, ResolutionPreset.DEFAULT.shortEdgePx),
+            )
+        } else if (prefs.contains(KEY_WIDTH_IDX)) {
+            ResolutionPreset.fromLegacyWidthIndex(prefs.getInt(KEY_WIDTH_IDX, 1))
+        } else {
+            ResolutionPreset.DEFAULT
+        }
 
         val legacyFps = listOf(15, 24, 30, 60)
         val rawFps = if (prefs.contains(KEY_FPS)) {
@@ -433,7 +491,7 @@ class MainActivity : ComponentActivity() {
         }
 
         settings.value = RecordingSettings(
-            widthIndex = widthIndex,
+            resolutionPreset = resolutionPreset,
             fps = RecordingSettings.normalizeFps(rawFps),
             bitrateMbps = RecordingSettings.normalizeBitrateMbps(rawBitrateMbps),
             durationSec = RecordingSettings.normalizeDurationSec(rawDurationSec),
@@ -443,7 +501,7 @@ class MainActivity : ComponentActivity() {
 
     private fun saveSettings(s: RecordingSettings) {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
-            putInt(KEY_WIDTH_IDX, s.widthIndex)
+            putInt(KEY_RESOLUTION_PRESET, s.resolutionPreset.shortEdgePx)
             putInt(KEY_FPS, RecordingSettings.normalizeFps(s.fps))
             putInt(KEY_BITRATE_MBPS, RecordingSettings.normalizeBitrateMbps(s.bitrateMbps))
             putInt(KEY_DURATION_SEC, RecordingSettings.normalizeDurationSec(s.durationSec))
