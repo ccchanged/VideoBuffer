@@ -1,13 +1,15 @@
 package com.ccchanged.instantreplay.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,10 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ccchanged.instantreplay.ui.components.ObsPanel
+import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
+import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
 import kotlin.math.roundToInt
 
 data class RecordingSettings(
@@ -80,7 +89,8 @@ fun SettingsScreen(
     onInternalAudioChanged: (Boolean) -> Unit,
     onRegularLoggingChanged: (Boolean) -> Unit,
     onDebugLoggingChanged: (Boolean) -> Unit,
-    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     var current by remember { mutableStateOf(settings) }
     val focusManager = LocalFocusManager.current
@@ -90,50 +100,56 @@ fun SettingsScreen(
     }
     var bitrateFieldFocused by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(VideoBufferColors.Background)
+            .statusBarsPadding(),
+    ) {
+        SettingsTopBar(isRecording = isRecording)
+        HorizontalDivider(thickness = 1.dp, color = VideoBufferColors.Divider)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (isRecording) {
-                Text(
-                    text = "Stop recording to change settings.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = VideoBufferColors.SurfaceSecondary,
+                    border = BorderStroke(1.dp, VideoBufferColors.RecordingRed.copy(alpha = 0.6f)),
+                ) {
+                    Text(
+                        text = "Stop buffering on the Record tab to modify encoder and buffer settings.",
+                        color = VideoBufferColors.RecordingRed,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
             }
 
-            // Resolution.
-            SettingDropdown(
-                label = "Resolution",
-                options = RecordingSettings.RESOLUTIONS.map { it.first },
-                selectedIndex = current.widthIndex,
-                enabled = !isRecording,
-                onSelected = { idx ->
-                    current = current.copy(widthIndex = idx)
-                    onSettingsChanged(current)
-                },
-            )
+            // Video encoder panel.
+            ObsPanel(title = "Video Output") {
+                SettingDropdown(
+                    label = "Resolution",
+                    options = RecordingSettings.RESOLUTIONS.map { it.first },
+                    selectedIndex = current.widthIndex,
+                    enabled = !isRecording,
+                    onSelected = { idx ->
+                        current = current.copy(widthIndex = idx)
+                        onSettingsChanged(current)
+                    },
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(thickness = 1.dp, color = VideoBufferColors.Divider)
+                Spacer(modifier = Modifier.height(14.dp))
 
-            // FPS Slider (5 to 60 fps in steps of 5).
-            Column(modifier = Modifier.fillMaxWidth()) {
+                // FPS Slider (5 to 60 fps in steps of 5).
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,16 +157,20 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Frame Rate",
-                        style = MaterialTheme.typography.labelLarge,
+                        color = VideoBufferColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                     Text(
                         text = "${current.fps} fps",
-                        style = MaterialTheme.typography.bodyLarge,
                         color = if (isRecording) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            VideoBufferColors.TextMuted
                         } else {
-                            MaterialTheme.colorScheme.primary
+                            VideoBufferColors.AccentGreen
                         },
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
                 Slider(
@@ -165,6 +185,13 @@ fun SettingsScreen(
                     valueRange = RecordingSettings.MIN_FPS.toFloat()..RecordingSettings.MAX_FPS.toFloat(),
                     steps = ((RecordingSettings.MAX_FPS - RecordingSettings.MIN_FPS) / RecordingSettings.FPS_STEP) - 1,
                     enabled = !isRecording,
+                    colors = SliderDefaults.colors(
+                        thumbColor = VideoBufferColors.AccentGreen,
+                        activeTrackColor = VideoBufferColors.AccentGreen,
+                        inactiveTrackColor = VideoBufferColors.SurfaceSecondary,
+                        activeTickColor = VideoBufferColors.OnAccentGreen,
+                        inactiveTickColor = VideoBufferColors.Border,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -173,25 +200,29 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "${RecordingSettings.MIN_FPS} fps",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = VideoBufferColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
                     )
                     Text(
                         text = "${RecordingSettings.MAX_FPS} fps",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = VideoBufferColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(thickness = 1.dp, color = VideoBufferColors.Divider)
+                Spacer(modifier = Modifier.height(14.dp))
 
-            // Bitrate input (1 to 100 Mbps).
-            Column(modifier = Modifier.fillMaxWidth()) {
+                // Bitrate input (1 to 100 Mbps).
                 Text(
                     text = "Video Bitrate",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    color = VideoBufferColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
                 OutlinedTextField(
                     value = bitrateInput,
@@ -246,12 +277,30 @@ fun SettingsScreen(
                     },
                     enabled = !isRecording,
                     singleLine = true,
-                    suffix = { Text("Mbps") },
-                    supportingText = {
+                    suffix = {
                         Text(
-                            "Range: ${RecordingSettings.MIN_BITRATE_MBPS}–${RecordingSettings.MAX_BITRATE_MBPS} Mbps",
+                            text = "Mbps",
+                            color = VideoBufferColors.TextSecondary,
+                            fontSize = 12.sp,
                         )
                     },
+                    supportingText = {
+                        Text(
+                            text = "Range: ${RecordingSettings.MIN_BITRATE_MBPS}–${RecordingSettings.MAX_BITRATE_MBPS} Mbps",
+                            color = VideoBufferColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = VideoBufferColors.SurfaceSecondary,
+                        unfocusedContainerColor = VideoBufferColors.SurfaceSecondary,
+                        disabledContainerColor = VideoBufferColors.SurfaceSecondary.copy(alpha = 0.6f),
+                        focusedBorderColor = VideoBufferColors.AccentGreen,
+                        unfocusedBorderColor = VideoBufferColors.Border,
+                        focusedTextColor = VideoBufferColors.TextPrimary,
+                        unfocusedTextColor = VideoBufferColors.TextPrimary,
+                        cursorColor = VideoBufferColors.AccentGreen,
+                    ),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         imeAction = ImeAction.Done,
@@ -274,13 +323,24 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Replay duration horizontal choice chips (15s to 300s).
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // Replay Buffer duration panel.
+            ObsPanel(
+                title = "Replay Buffer",
+                headerTrailing = {
+                    Text(
+                        text = "${current.durationSec}s",
+                        color = VideoBufferColors.AccentGreen,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+            ) {
                 Text(
                     text = "Replay Duration",
-                    style = MaterialTheme.typography.labelLarge,
+                    color = VideoBufferColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 Row(
@@ -290,118 +350,157 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     RecordingSettings.DURATION_OPTIONS.forEach { sec ->
+                        val selected = current.durationSec == sec
                         FilterChip(
-                            selected = current.durationSec == sec,
+                            selected = selected,
                             onClick = {
-                                if (current.durationSec != sec) {
+                                if (!selected) {
                                     current = current.copy(durationSec = sec)
                                     onSettingsChanged(current)
                                 }
                             },
                             enabled = !isRecording,
-                            label = { Text("${sec}s") },
+                            shape = RoundedCornerShape(6.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VideoBufferColors.SurfaceSecondary,
+                                labelColor = VideoBufferColors.TextSecondary,
+                                selectedContainerColor = VideoBufferColors.AccentGreen,
+                                selectedLabelColor = VideoBufferColors.OnAccentGreen,
+                                disabledContainerColor = VideoBufferColors.SurfaceSecondary.copy(alpha = 0.6f),
+                                disabledSelectedContainerColor = VideoBufferColors.AccentGreen.copy(alpha = 0.4f),
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = !isRecording,
+                                selected = selected,
+                                borderColor = VideoBufferColors.Border,
+                                selectedBorderColor = VideoBufferColors.AccentGreen,
+                            ),
+                            label = {
+                                Text(
+                                    text = "${sec}s",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Audio settings.
-            Text(
-                text = "Audio",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-
-            // Internal Audio switch.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Internal Audio",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = "Records the Internal Audio while Buffering.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
+            // Audio panel.
+            ObsPanel(title = "Audio") {
+                SettingToggleRow(
+                    title = "Internal Audio",
+                    subtitle = "Records device internal audio while buffering.",
                     checked = internalAudio,
-                    onCheckedChange = onInternalAudioChanged,
                     enabled = !isRecording,
+                    onCheckedChange = onInternalAudioChanged,
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Logging toggles.
-            Text(
-                text = "Logging",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-
-            // Regular logging.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Regular Logging",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = "Save info, warning and error logs to a text file in Downloads/InstantReplay.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
+            // Diagnostics / Logging panel.
+            ObsPanel(title = "Logging") {
+                SettingToggleRow(
+                    title = "Regular Logging",
+                    subtitle = "Save info, warning, and error logs to Downloads/InstantReplay.",
                     checked = regularLogging,
+                    enabled = true,
                     onCheckedChange = onRegularLoggingChanged,
                 )
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(thickness = 1.dp, color = VideoBufferColors.Divider)
+                Spacer(modifier = Modifier.height(12.dp))
 
-            // Debug logging (only available while regular logging is on).
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Debug Logging",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = "Also save debug logs to the same file. Turn on Regular Logging first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
+                SettingToggleRow(
+                    title = "Debug Logging",
+                    subtitle = "Also write verbose debug logs to the same file. Requires Regular Logging.",
                     checked = debugLogging && regularLogging,
-                    onCheckedChange = onDebugLoggingChanged,
                     enabled = regularLogging,
+                    onCheckedChange = onDebugLoggingChanged,
                 )
             }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+}
+
+@Composable
+private fun SettingsTopBar(isRecording: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(VideoBufferColors.Panel)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Settings",
+            color = VideoBufferColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.2.sp,
+        )
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = VideoBufferColors.SurfaceSecondary,
+            border = BorderStroke(1.dp, VideoBufferColors.Border),
+        ) {
+            Text(
+                text = if (isRecording) "LOCKED" else "READY",
+                color = if (isRecording) VideoBufferColors.RecordingRed else VideoBufferColors.AccentGreen,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+        ) {
+            Text(
+                text = title,
+                color = if (enabled) VideoBufferColors.TextPrimary else VideoBufferColors.TextMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = VideoBufferColors.TextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = VideoBufferColors.OnAccentGreen,
+                checkedTrackColor = VideoBufferColors.AccentGreen,
+                uncheckedThumbColor = VideoBufferColors.TextSecondary,
+                uncheckedTrackColor = VideoBufferColors.SurfaceSecondary,
+                uncheckedBorderColor = VideoBufferColors.Border,
+            ),
+        )
     }
 }
 
@@ -419,8 +518,10 @@ private fun SettingDropdown(
     Column {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(bottom = 4.dp),
+            color = VideoBufferColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(bottom = 6.dp),
         )
 
         ExposedDropdownMenuBox(
@@ -433,6 +534,15 @@ private fun SettingDropdown(
                 readOnly = true,
                 enabled = enabled,
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = VideoBufferColors.SurfaceSecondary,
+                    unfocusedContainerColor = VideoBufferColors.SurfaceSecondary,
+                    disabledContainerColor = VideoBufferColors.SurfaceSecondary.copy(alpha = 0.6f),
+                    focusedBorderColor = VideoBufferColors.AccentGreen,
+                    unfocusedBorderColor = VideoBufferColors.Border,
+                    focusedTextColor = VideoBufferColors.TextPrimary,
+                    unfocusedTextColor = VideoBufferColors.TextPrimary,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .menuAnchor(),
@@ -441,10 +551,20 @@ private fun SettingDropdown(
             ExposedDropdownMenu(
                 expanded = expanded && enabled,
                 onDismissRequest = { expanded = false },
+                containerColor = VideoBufferColors.Panel,
             ) {
                 options.forEachIndexed { index, text ->
                     DropdownMenuItem(
-                        text = { Text(text) },
+                        text = {
+                            Text(
+                                text = text,
+                                color = if (index == selectedIndex) {
+                                    VideoBufferColors.AccentGreen
+                                } else {
+                                    VideoBufferColors.TextPrimary
+                                },
+                            )
+                        },
                         onClick = {
                             onSelected(index)
                             expanded = false
@@ -453,5 +573,23 @@ private fun SettingDropdown(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF17191D)
+@Composable
+private fun SettingsScreenPreview() {
+    InstantReplayTheme {
+        SettingsScreen(
+            settings = RecordingSettings(),
+            isRecording = false,
+            internalAudio = true,
+            regularLogging = true,
+            debugLogging = false,
+            onSettingsChanged = {},
+            onInternalAudioChanged = {},
+            onRegularLoggingChanged = {},
+            onDebugLoggingChanged = {},
+        )
     }
 }

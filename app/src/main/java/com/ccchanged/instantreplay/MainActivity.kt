@@ -13,19 +13,34 @@ import android.os.IBinder
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.ccchanged.instantreplay.bridge.NativeBridge
 import com.ccchanged.instantreplay.recording.DebugLogger
 import com.ccchanged.instantreplay.recording.ReplayExporter
 import com.ccchanged.instantreplay.recording.StorageGuard
 import com.ccchanged.instantreplay.service.RecordingService
+import com.ccchanged.instantreplay.ui.BufferTelemetry
 import com.ccchanged.instantreplay.ui.MainScreen
 import com.ccchanged.instantreplay.ui.RecordingSettings
 import com.ccchanged.instantreplay.ui.SettingsScreen
+import com.ccchanged.instantreplay.ui.components.AppDestination
+import com.ccchanged.instantreplay.ui.components.VideoBufferBottomBar
 import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
+import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -46,13 +61,14 @@ class MainActivity : ComponentActivity() {
     // State.
     private var isRecording = mutableStateOf(false)
     private var isExporting = mutableStateOf(false)
-    private var bufferDurationMs = mutableLongStateOf(0L)
+    private var bufferTelemetry = mutableStateOf(BufferTelemetry())
     private var exportMessage = mutableStateOf<String?>(null)
-    private var showSettings = mutableStateOf(false)
+    private var currentDestination = mutableStateOf(AppDestination.Record)
     private var settings = mutableStateOf(RecordingSettings())
     private var internalAudio = mutableStateOf(false)
     private var regularLogging = mutableStateOf(false)
     private var debugLogging = mutableStateOf(false)
+    private val isPolling = AtomicBoolean(false)
 
     // Service binding.
     private var recordingService: RecordingService? = null
@@ -121,56 +137,92 @@ class MainActivity : ComponentActivity() {
         loadSettings()
         regularLogging.value = DebugLogger.isRegularEnabled
         debugLogging.value = DebugLogger.isEnabled
+        bufferTelemetry.value = BufferTelemetry(
+            availableStorageBytes = StorageGuard.getAvailableBytes(this),
+        )
 
         setContent {
             InstantReplayTheme {
                 val recording by isRecording
                 val exporting by isExporting
-                val duration by bufferDurationMs
+                val telemetry by bufferTelemetry
                 val message by exportMessage
-                val settingsVisible by showSettings
+                val destination by currentDestination
                 val currentSettings by settings
                 val audioEnabled by internalAudio
                 val regularEnabled by regularLogging
                 val debugEnabled by debugLogging
+                val recordScrollState = rememberScrollState()
+                val settingsScrollState = rememberScrollState()
 
-                if (settingsVisible) {
-                    SettingsScreen(
-                        settings = currentSettings,
-                        isRecording = recording,
-                        internalAudio = audioEnabled,
-                        regularLogging = regularEnabled,
-                        debugLogging = debugEnabled,
-                        onSettingsChanged = { newSettings ->
-                            settings.value = newSettings
-                            saveSettings(newSettings)
-                        },
-                        onInternalAudioChanged = { enabled ->
-                            internalAudio.value = enabled
-                            saveInternalAudio(enabled)
-                        },
-                        onRegularLoggingChanged = { enabled ->
-                            regularLogging.value = enabled
-                            if (!enabled) debugLogging.value = false
-                            DebugLogger.setRegularEnabled(this@MainActivity, enabled)
-                        },
-                        onDebugLoggingChanged = { enabled ->
-                            debugLogging.value = enabled
-                            DebugLogger.setEnabled(this@MainActivity, enabled)
-                        },
-                        onBack = { showSettings.value = false },
-                    )
-                } else {
-                    MainScreen(
-                        isRecording = recording,
-                        isExporting = exporting,
-                        bufferDurationMs = duration,
-                        onStartRecording = { onStartRecordingClicked() },
-                        onStopRecording = { stopRecording() },
-                        onSaveReplay = { saveReplay() },
-                        onOpenSettings = { showSettings.value = true },
-                        exportMessage = message,
-                    )
+                BackHandler(enabled = destination == AppDestination.Settings) {
+                    currentDestination.value = AppDestination.Record
+                }
+
+                Scaffold(
+                    containerColor = VideoBufferColors.Background,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        VideoBufferBottomBar(
+                            selected = destination,
+                            onSelect = { currentDestination.value = it },
+                        )
+                    },
+                ) { padding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                    ) {
+                        Crossfade(
+                            targetState = destination,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "destinationCrossfade",
+                        ) { target ->
+                            when (target) {
+                                AppDestination.Record -> {
+                                    MainScreen(
+                                        isRecording = recording,
+                                        isExporting = exporting,
+                                        telemetry = telemetry,
+                                        settings = currentSettings,
+                                        onStartRecording = { onStartRecordingClicked() },
+                                        onStopRecording = { stopRecording() },
+                                        onSaveReplay = { saveReplay() },
+                                        exportMessage = message,
+                                        scrollState = recordScrollState,
+                                    )
+                                }
+                                AppDestination.Settings -> {
+                                    SettingsScreen(
+                                        settings = currentSettings,
+                                        isRecording = recording,
+                                        internalAudio = audioEnabled,
+                                        regularLogging = regularEnabled,
+                                        debugLogging = debugEnabled,
+                                        onSettingsChanged = { newSettings ->
+                                            settings.value = newSettings
+                                            saveSettings(newSettings)
+                                        },
+                                        onInternalAudioChanged = { enabled ->
+                                            internalAudio.value = enabled
+                                            saveInternalAudio(enabled)
+                                        },
+                                        onRegularLoggingChanged = { enabled ->
+                                            regularLogging.value = enabled
+                                            if (!enabled) debugLogging.value = false
+                                            DebugLogger.setRegularEnabled(this@MainActivity, enabled)
+                                        },
+                                        onDebugLoggingChanged = { enabled ->
+                                            debugLogging.value = enabled
+                                            DebugLogger.setEnabled(this@MainActivity, enabled)
+                                        },
+                                        scrollState = settingsScrollState,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -178,6 +230,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        thread(name = "TelemetryRefresh") {
+            refreshTelemetry()
+        }
         val intent = Intent(this, RecordingService::class.java)
         bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
     }
@@ -254,7 +309,9 @@ class MainActivity : ComponentActivity() {
         }
         startService(intent)
         isRecording.value = false
-        bufferDurationMs.longValue = 0L
+        bufferTelemetry.value = BufferTelemetry(
+            availableStorageBytes = StorageGuard.getAvailableBytes(this),
+        )
     }
 
     private fun saveReplay() {
@@ -274,6 +331,7 @@ class MainActivity : ComponentActivity() {
                         "Export failed"
                     }
                 }
+                refreshTelemetry()
             }
         } else {
             isExporting.value = true
@@ -294,22 +352,47 @@ class MainActivity : ComponentActivity() {
                         "Export failed"
                     }
                 }
+                refreshTelemetry()
             }
         }
     }
 
+    private fun refreshTelemetry() {
+        val status = try {
+            NativeBridge.nativeGetBufferStatus()
+        } catch (e: Exception) {
+            Log.w(TAG, "Buffer status query error", e)
+            null
+        }
+        val freeBytes = StorageGuard.getAvailableBytes(this)
+        val updated = if (status != null && status.size >= 4) {
+            BufferTelemetry(
+                bufferState = status[0],
+                durationMs = status[1].toLong().coerceAtLeast(0L),
+                segmentCount = status[2].coerceAtLeast(0),
+                totalBytes = status[3].toLong().coerceAtLeast(0L),
+                availableStorageBytes = freeBytes,
+            )
+        } else {
+            bufferTelemetry.value.copy(availableStorageBytes = freeBytes)
+        }
+        runOnUiThread {
+            bufferTelemetry.value = updated
+        }
+    }
+
     private fun startBufferPolling() {
-        thread {
-            while (isRecording.value) {
-                try {
-                    val duration = NativeBridge.nativeGetBufferDurationMs()
-                    runOnUiThread {
-                        bufferDurationMs.longValue = duration
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Buffer poll error", e)
+        if (!isPolling.compareAndSet(false, true)) return
+        thread(name = "TelemetryPoll") {
+            try {
+                while (isRecording.value || isExporting.value) {
+                    refreshTelemetry()
+                    Thread.sleep(500)
                 }
-                Thread.sleep(500)
+            } catch (e: Exception) {
+                Log.w(TAG, "Buffer poll error", e)
+            } finally {
+                isPolling.set(false)
             }
         }
     }

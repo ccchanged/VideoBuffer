@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.InstantReplay" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.InstantReplay" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/vb_background</item>
+        <item name="android:statusBarColor">@color/vb_background</item>
+        <item name="android:navigationBarColor">@color/vb_background</item>
+    </style>
 </resources>

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="seed">#FF2196F3</color>
+    <color name="vb_background">#FF17191D</color>
+    <color name="vb_panel">#FF22252B</color>
+    <color name="vb_accent_green">#FF53D68B</color>
 </resources>

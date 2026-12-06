@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Instant Replay</string>
+    <string name="app_name">VideoBuffer</string>
     <string name="notification_channel_name">Screen Recording</string>
     <string name="notification_channel_description">Ongoing notification while screen is being recorded</string>
-    <string name="notification_title">Instant Replay</string>
+    <string name="notification_title">VideoBuffer</string>
     <string name="notification_text">Recording screen…</string>
-    <string name="save_replay">Save Replay</string>
+    <string name="save_replay">Save Clip</string>
     <string name="start_recording">Start Recording</string>
     <string name="stop_recording">Stop Recording</string>
     <string name="settings">Settings</string>
