@@ -41,6 +41,7 @@ import com.ccchanged.videobuffer.ui.BufferTelemetry
 import com.ccchanged.videobuffer.ui.MainScreen
 import com.ccchanged.videobuffer.ui.RecordingSettings
 import com.ccchanged.videobuffer.ui.SettingsScreen
+import com.ccchanged.videobuffer.ui.SettingsSection
 import com.ccchanged.videobuffer.ui.components.AppDestination
 import com.ccchanged.videobuffer.ui.components.VideoBufferBottomBar
 import com.ccchanged.videobuffer.ui.theme.InstantReplayTheme
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private var encoderSize = mutableStateOf(EncoderSize(1280, 720))
     private var exportMessage = mutableStateOf<String?>(null)
     private var currentDestination = mutableStateOf(AppDestination.Record)
+    private var selectedSettingsSection = mutableStateOf(SettingsSection.Video)
     private var settings = mutableStateOf(RecordingSettings())
     private var internalAudio = mutableStateOf(false)
     private var regularLogging = mutableStateOf(false)
@@ -181,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 val currentEncoderSize by encoderSize
                 val message by exportMessage
                 val destination by currentDestination
+                val settingsSection by selectedSettingsSection
                 val currentSettings by settings
                 val audioEnabled by internalAudio
                 val regularEnabled by regularLogging
@@ -256,6 +259,8 @@ class MainActivity : ComponentActivity() {
                                             debugLogging.value = enabled
                                             DebugLogger.setEnabled(this@MainActivity, enabled)
                                         },
+                                        selectedSection = settingsSection,
+                                        onSelectSection = { selectedSettingsSection.value = it },
                                         scrollState = settingsScrollState,
                                     )
                                 }
