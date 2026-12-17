@@ -336,7 +336,8 @@ class RecordingService : Service() {
     private fun reconfigureIfNeeded() {
         synchronized(pipelineLock) {
             val proj = projection
-            if (!isRecording || isDestroyed || proj == null) return
+            val rec = recorder
+            if (!isRecording || isDestroyed || proj == null || rec == null) return
 
             val profile = DisplayResolution.getCaptureProfile(this)
             val nextSize = DisplayResolution.resolveEncoderSize(this, activePreset, profile)
@@ -350,36 +351,34 @@ class RecordingService : Service() {
                 "Display dimensions changed (${recordWidth}x${recordHeight} -> ${nextSize.width}x${nextSize.height}, native=${profile.nativeWidth}x${profile.nativeHeight}); restarting replay buffer"
             )
 
-            // 1. Stop old video & audio pipelines completely so old frames cannot enter the new buffer.
-            // Keep MediaProjection alive for silent automatic restart.
-            recorder?.stop()
-            recorder = null
-            audioRecorder?.stop()
-            audioRecorder = null
-
-            // 2. Discard old segments atomically without interrupting any in-flight export snapshot.
-            ReplayExporter.withSnapshotLock {
-                ReplayExporter.clearCodecConfig()
-                NativeBridge.nativeDestroy()
-                NativeBridge.nativeInit(maxDurationSec)
+            // Keep VirtualDisplay and AudioRecorder alive so MediaProjection is never asked
+            // to create a second capture session on Android 14+. Pause audio pushes while
+            // resetting the Rust rolling buffer cleanly between encoder instances.
+            val activeAudio = audioRecorder
+            val restarted = rec.reconfigure(
+                newWidth = nextSize.width,
+                newHeight = nextSize.height,
+                newDensityDpi = profile.densityDpi,
+            ) {
+                activeAudio?.setPaused(true)
+                ReplayExporter.withSnapshotLock {
+                    ReplayExporter.clearCodecConfig()
+                    NativeBridge.nativeDestroy()
+                    NativeBridge.nativeInit(maxDurationSec)
+                    activeAudio?.resyncCodecConfig()
+                }
+                activeAudio?.setPaused(false)
             }
 
-            // 3. Reconfigure and restart with the new orientation dimensions.
-            recordWidth = nextSize.width
-            recordHeight = nextSize.height
-            currentWidth = nextSize.width
-            currentHeight = nextSize.height
-
-            val started = startCapturePipelinesLocked(
-                proj = proj,
-                width = nextSize.width,
-                height = nextSize.height,
-                densityDpi = profile.densityDpi,
-            )
-            if (started) {
+            if (restarted) {
+                recordWidth = nextSize.width
+                recordHeight = nextSize.height
+                currentWidth = nextSize.width
+                currentHeight = nextSize.height
                 onDimensionsChanged?.invoke(nextSize.width, nextSize.height)
                 Log.i(TAG, "Replay buffer restarted at ${nextSize.width}x${nextSize.height}")
             } else {
+                activeAudio?.setPaused(false)
                 stopRecordingLocked(notifyState = true)
                 onRecordingError?.invoke("Failed to restart capture after orientation change")
                 mainHandler.post {

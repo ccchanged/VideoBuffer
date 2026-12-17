@@ -37,6 +37,9 @@ class AudioRecorder(
     private var callbackThread: HandlerThread? = null
     @Volatile private var isRecording = false
     @Volatile private var isStopping = false
+    @Volatile private var isPaused = false
+    private val pushLock = Any()
+    private var cachedCsd0: ByteArray? = null
 
     // Free input buffer indices handed to us by the encoder's async callback.
     private val inputBufferQueue = java.util.concurrent.LinkedBlockingQueue<Int>()
@@ -47,6 +50,10 @@ class AudioRecorder(
     fun start() {
         if (isRecording) return
         isStopping = false
+        synchronized(pushLock) {
+            isPaused = false
+            cachedCsd0 = null
+        }
         Log.i(TAG, "Starting AudioRecorder...")
 
         try {
@@ -113,11 +120,15 @@ class AudioRecorder(
                             buffer.limit(info.offset + info.size)
                             buffer.get(data)
 
-                            NativeBridge.nativePushAudioFrame(
-                                data,
-                                info.presentationTimeUs,
-                                info.flags
-                            )
+                            synchronized(pushLock) {
+                                if (!isStopping && !isPaused) {
+                                    NativeBridge.nativePushAudioFrame(
+                                        data,
+                                        info.presentationTimeUs,
+                                        info.flags
+                                    )
+                                }
+                            }
                         }
                         codec.releaseOutputBuffer(index, false)
                     } catch (e: Exception) {
@@ -137,8 +148,14 @@ class AudioRecorder(
                         ByteArray(buf.remaining()).also { buf.duplicate().get(it) }
                     }
                     if (csd0 != null) {
-                        ReplayExporter.setAudioCodecConfig(csd0)
-                        NativeBridge.nativePushAudioFrame(csd0, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                        synchronized(pushLock) {
+                            if (isStopping) return@synchronized
+                            cachedCsd0 = csd0
+                            ReplayExporter.setAudioCodecConfig(csd0)
+                            if (!isPaused) {
+                                NativeBridge.nativePushAudioFrame(csd0, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                            }
+                        }
                     }
                 }
             }, handler)
@@ -191,10 +208,28 @@ class AudioRecorder(
         cleanup()
     }
 
+    /** Pause or resume pushing encoded audio frames into the Rust rolling buffer. */
+    fun setPaused(paused: Boolean) {
+        synchronized(pushLock) {
+            isPaused = paused
+        }
+    }
+
+    /** Re-apply cached AAC codec specific data (csd-0) after a buffer reset. */
+    fun resyncCodecConfig() {
+        val csd0 = synchronized(pushLock) { cachedCsd0?.copyOf() } ?: return
+        ReplayExporter.setAudioCodecConfig(csd0)
+        NativeBridge.nativePushAudioFrame(csd0, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+    }
+
     fun isActive(): Boolean = isRecording
 
     private fun cleanup() {
-        isStopping = true
+        synchronized(pushLock) {
+            isStopping = true
+            isPaused = false
+            cachedCsd0 = null
+        }
         isRecording = false
         try {
             audioRecord?.stop()
