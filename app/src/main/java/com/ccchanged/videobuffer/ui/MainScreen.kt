@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.ui
+package com.ccchanged.videobuffer.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,12 +28,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ccchanged.instantreplay.recording.EncoderSize
-import com.ccchanged.instantreplay.recording.ResolutionPreset
-import com.ccchanged.instantreplay.recording.StorageGuard
-import com.ccchanged.instantreplay.ui.components.ObsPanel
-import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
-import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import com.ccchanged.videobuffer.recording.EncoderSize
+import com.ccchanged.videobuffer.recording.ResolutionPreset
+import com.ccchanged.videobuffer.recording.StorageGuard
+import com.ccchanged.videobuffer.ui.components.ObsPanel
+import com.ccchanged.videobuffer.ui.theme.InstantReplayTheme
+import com.ccchanged.videobuffer.ui.theme.VideoBufferColors
 import java.util.Locale
 
 /**

@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.ui
+package com.ccchanged.videobuffer.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -25,11 +25,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ccchanged.instantreplay.recording.EncoderSize
-import com.ccchanged.instantreplay.recording.ResolutionPreset
-import com.ccchanged.instantreplay.ui.components.ObsPanel
-import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
-import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import com.ccchanged.videobuffer.recording.EncoderSize
+import com.ccchanged.videobuffer.recording.ResolutionPreset
+import com.ccchanged.videobuffer.ui.components.ObsPanel
+import com.ccchanged.videobuffer.ui.theme.InstantReplayTheme
+import com.ccchanged.videobuffer.ui.theme.VideoBufferColors
 import kotlin.math.roundToInt
 
 data class RecordingSettings(
@@ -553,7 +553,7 @@ private fun SettingDropdown(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor(),
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled),
             )
 
             ExposedDropdownMenu(

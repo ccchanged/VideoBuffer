@@ -1,9 +1,9 @@
-package com.ccchanged.instantreplay
+package com.ccchanged.videobuffer
 
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import com.ccchanged.instantreplay.recording.DebugLogger
+import com.ccchanged.videobuffer.recording.DebugLogger
 
 class App : Application() {
 

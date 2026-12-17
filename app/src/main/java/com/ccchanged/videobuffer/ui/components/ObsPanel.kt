@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.ui.components
+package com.ccchanged.videobuffer.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import com.ccchanged.videobuffer.ui.theme.VideoBufferColors
 
 /**
  * Compact OBS-inspired dock panel with subtle 1dp border and optional header.

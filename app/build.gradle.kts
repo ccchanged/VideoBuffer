@@ -1,19 +1,22 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
-    namespace = "com.ccchanged.instantreplay"
-    compileSdk = 35
+    namespace = "com.ccchanged.videobuffer"
+    compileSdk {
+        version = release(35)
+    }
 
     defaultConfig {
-        applicationId = "com.ccchanged.instantreplay"
+        applicationId = "com.ccchanged.videobuffer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.4"
+        versionCode = 14
+        versionName = "0.3.6"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -45,18 +48,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
     }
+}
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
-        }
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

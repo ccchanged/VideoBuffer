@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.ui.theme
+package com.ccchanged.videobuffer.ui.theme
 
 import android.app.Activity
 import androidx.compose.material3.MaterialTheme

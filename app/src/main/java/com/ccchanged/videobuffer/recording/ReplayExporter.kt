@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.recording
+package com.ccchanged.videobuffer.recording
 
 import android.content.ContentValues
 import android.content.Context
@@ -8,7 +8,7 @@ import android.media.MediaMuxer
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import com.ccchanged.instantreplay.bridge.NativeBridge
+import com.ccchanged.videobuffer.bridge.NativeBridge
 import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
@@ -134,7 +134,11 @@ object ReplayExporter {
 
             // 2. Set up audio track if audio frames are present.
             if (audioFrameCount > 0) {
-                val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2)
+                val audioFormat = MediaFormat.createAudioFormat(
+                    MediaFormat.MIMETYPE_AUDIO_AAC,
+                    AudioRecorder.SAMPLE_RATE,
+                    AudioRecorder.CHANNEL_COUNT,
+                )
                 if (resolvedAudioCsd0 != null) {
                     audioFormat.setByteBuffer("csd-0", ByteBuffer.wrap(resolvedAudioCsd0))
                 }
@@ -191,6 +195,12 @@ object ReplayExporter {
 
             var videoData = loadVideo()
             var audioData = loadAudio()
+            var writtenVideoFrames = 0
+            var writtenAudioFrames = 0
+            var firstVideoPtsUs = -1L
+            var lastVideoPtsUs = -1L
+            var firstAudioPtsUs = -1L
+            var lastAudioPtsUs = -1L
 
             while (videoData != null || audioData != null) {
                 // Write whichever pending sample comes first in time.
@@ -199,12 +209,20 @@ object ReplayExporter {
 
                 if (writeVideo) {
                     val data = videoData!!
-                    bufferInfo.set(0, data.size, videoInfo[0], videoInfo[1].toInt())
+                    val ptsUs = videoInfo[0]
+                    if (firstVideoPtsUs < 0L) firstVideoPtsUs = ptsUs
+                    lastVideoPtsUs = ptsUs
+                    writtenVideoFrames++
+                    bufferInfo.set(0, data.size, ptsUs, videoInfo[1].toInt())
                     muxer.writeSampleData(videoTrack, ByteBuffer.wrap(data), bufferInfo)
                     videoData = loadVideo()
                 } else {
                     val data = audioData!!
-                    bufferInfo.set(0, data.size, audioInfo[0], audioInfo[1].toInt())
+                    val ptsUs = audioInfo[0]
+                    if (firstAudioPtsUs < 0L) firstAudioPtsUs = ptsUs
+                    lastAudioPtsUs = ptsUs
+                    writtenAudioFrames++
+                    bufferInfo.set(0, data.size, ptsUs, audioInfo[1].toInt())
                     muxer.writeSampleData(audioTrack, ByteBuffer.wrap(data), bufferInfo)
                     audioData = loadAudio()
                 }
@@ -216,7 +234,10 @@ object ReplayExporter {
             muxer = null
 
             success = true
-            Log.i(TAG, "Export complete: $fileName (audio included: ${audioTrack >= 0})")
+            Log.i(
+                TAG,
+                "Export complete: $fileName (audio included: ${audioTrack >= 0}, video=$writtenVideoFrames [${firstVideoPtsUs}..${lastVideoPtsUs}us], audio=$writtenAudioFrames [${firstAudioPtsUs}..${lastAudioPtsUs}us])"
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Export failed", e)
         } finally {

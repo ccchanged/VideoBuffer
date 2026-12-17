@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.recording
+package com.ccchanged.videobuffer.recording
 
 import android.content.Context
 import android.os.Environment

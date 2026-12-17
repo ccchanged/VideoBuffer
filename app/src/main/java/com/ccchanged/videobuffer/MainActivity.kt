@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay
+package com.ccchanged.videobuffer
 
 import android.Manifest
 import android.app.Activity
@@ -28,22 +28,22 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
-import com.ccchanged.instantreplay.bridge.NativeBridge
-import com.ccchanged.instantreplay.recording.DebugLogger
-import com.ccchanged.instantreplay.recording.DisplayResolution
-import com.ccchanged.instantreplay.recording.EncoderSize
-import com.ccchanged.instantreplay.recording.ReplayExporter
-import com.ccchanged.instantreplay.recording.ResolutionPreset
-import com.ccchanged.instantreplay.recording.StorageGuard
-import com.ccchanged.instantreplay.service.RecordingService
-import com.ccchanged.instantreplay.ui.BufferTelemetry
-import com.ccchanged.instantreplay.ui.MainScreen
-import com.ccchanged.instantreplay.ui.RecordingSettings
-import com.ccchanged.instantreplay.ui.SettingsScreen
-import com.ccchanged.instantreplay.ui.components.AppDestination
-import com.ccchanged.instantreplay.ui.components.VideoBufferBottomBar
-import com.ccchanged.instantreplay.ui.theme.InstantReplayTheme
-import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import com.ccchanged.videobuffer.bridge.NativeBridge
+import com.ccchanged.videobuffer.recording.DebugLogger
+import com.ccchanged.videobuffer.recording.DisplayResolution
+import com.ccchanged.videobuffer.recording.EncoderSize
+import com.ccchanged.videobuffer.recording.ReplayExporter
+import com.ccchanged.videobuffer.recording.ResolutionPreset
+import com.ccchanged.videobuffer.recording.StorageGuard
+import com.ccchanged.videobuffer.service.RecordingService
+import com.ccchanged.videobuffer.ui.BufferTelemetry
+import com.ccchanged.videobuffer.ui.MainScreen
+import com.ccchanged.videobuffer.ui.RecordingSettings
+import com.ccchanged.videobuffer.ui.SettingsScreen
+import com.ccchanged.videobuffer.ui.components.AppDestination
+import com.ccchanged.videobuffer.ui.components.VideoBufferBottomBar
+import com.ccchanged.videobuffer.ui.theme.InstantReplayTheme
+import com.ccchanged.videobuffer.ui.theme.VideoBufferColors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 

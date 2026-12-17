@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.service
+package com.ccchanged.videobuffer.service
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -16,16 +16,16 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import android.view.Display
-import com.ccchanged.instantreplay.App
-import com.ccchanged.instantreplay.MainActivity
-import com.ccchanged.instantreplay.R
-import com.ccchanged.instantreplay.bridge.NativeBridge
-import com.ccchanged.instantreplay.recording.AudioRecorder
-import com.ccchanged.instantreplay.recording.DisplayResolution
-import com.ccchanged.instantreplay.recording.ReplayExporter
-import com.ccchanged.instantreplay.recording.ResolutionPreset
-import com.ccchanged.instantreplay.recording.ScreenRecorder
-import com.ccchanged.instantreplay.recording.StorageGuard
+import com.ccchanged.videobuffer.App
+import com.ccchanged.videobuffer.MainActivity
+import com.ccchanged.videobuffer.R
+import com.ccchanged.videobuffer.bridge.NativeBridge
+import com.ccchanged.videobuffer.recording.AudioRecorder
+import com.ccchanged.videobuffer.recording.DisplayResolution
+import com.ccchanged.videobuffer.recording.ReplayExporter
+import com.ccchanged.videobuffer.recording.ResolutionPreset
+import com.ccchanged.videobuffer.recording.ScreenRecorder
+import com.ccchanged.videobuffer.recording.StorageGuard
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -40,10 +40,10 @@ class RecordingService : Service() {
 
     companion object {
         private const val TAG = "RecordingService"
-        private const val RECONFIGURE_DEBOUNCE_MS = 150L
+        private const val RECONFIGURE_DEBOUNCE_MS = 500L
 
-        const val ACTION_START = "com.ccchanged.instantreplay.START"
-        const val ACTION_STOP = "com.ccchanged.instantreplay.STOP"
+        const val ACTION_START = "com.ccchanged.videobuffer.START"
+        const val ACTION_STOP = "com.ccchanged.videobuffer.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_RESOLUTION_PRESET = "resolution_preset"

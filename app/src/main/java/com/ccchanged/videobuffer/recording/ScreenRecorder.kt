@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.recording
+package com.ccchanged.videobuffer.recording
 
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -9,7 +9,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import com.ccchanged.instantreplay.bridge.NativeBridge
+import com.ccchanged.videobuffer.bridge.NativeBridge
 
 /**
  * Manages the screen capture pipeline:

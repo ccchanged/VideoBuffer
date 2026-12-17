@@ -1,4 +1,4 @@
-package com.ccchanged.instantreplay.ui.components
+package com.ccchanged.videobuffer.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -28,7 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ccchanged.instantreplay.ui.theme.VideoBufferColors
+import com.ccchanged.videobuffer.ui.theme.VideoBufferColors
 
 enum class AppDestination(
     val label: String,

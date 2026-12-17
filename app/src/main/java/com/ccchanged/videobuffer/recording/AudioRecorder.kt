@@ -1,18 +1,21 @@
-package com.ccchanged.instantreplay.recording
+package com.ccchanged.videobuffer.recording
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.util.Log
-import com.ccchanged.instantreplay.bridge.NativeBridge
+import com.ccchanged.videobuffer.bridge.NativeBridge
+import kotlin.math.abs
 
 /**
  * Captures internal system audio using AudioPlaybackCaptureConfiguration (API 29+)
@@ -26,9 +29,17 @@ class AudioRecorder(
     companion object {
         private const val TAG = "AudioRecorder"
         private const val MIME_TYPE = MediaFormat.MIMETYPE_AUDIO_AAC // "audio/mp4a-latm"
-        private const val SAMPLE_RATE = 44100
-        private const val CHANNEL_COUNT = 2
+        const val SAMPLE_RATE = 44100
+        const val CHANNEL_COUNT = 2
         private const val BITRATE = 128_000
+        private const val BYTES_PER_FRAME = CHANNEL_COUNT * 2 // 16-bit PCM stereo = 4 bytes/frame
+        private const val AAC_FRAME_SAMPLES = 1024
+        // Read exactly one AAC frame (1024 stereo samples = 4096 bytes = ~23.22 ms) per read
+        // to minimize blocking latency and avoid cross-chunk remainder jitter in C2SoftAacEnc.
+        private const val READ_CHUNK_BYTES = AAC_FRAME_SAMPLES * BYTES_PER_FRAME
+        private const val INPUT_POLL_TIMEOUT_MS = 50L
+        private const val INPUT_POLL_MAX_ATTEMPTS = 4
+        private const val DISCONTINUITY_SNAP_US = 100_000L
     }
 
     private var audioRecord: AudioRecord? = null
@@ -50,6 +61,7 @@ class AudioRecorder(
     fun start() {
         if (isRecording) return
         isStopping = false
+        inputBufferQueue.clear()
         synchronized(pushLock) {
             isPaused = false
             cachedCsd0 = null
@@ -75,12 +87,14 @@ class AudioRecorder(
                 AudioFormat.CHANNEL_IN_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            val bufferSize = (minBufferSize * 2).coerceAtLeast(8192)
+            // Keep a generous internal ring buffer (~185+ ms) decoupled from the small
+            // 4096-byte (~23.2 ms) read chunks so GC or UI switches do not cause overruns.
+            val ringBufferSize = (minBufferSize * 4).coerceAtLeast(READ_CHUNK_BYTES * 8)
 
             val record = AudioRecord.Builder()
                 .setAudioPlaybackCaptureConfig(config)
                 .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(bufferSize)
+                .setBufferSizeInBytes(ringBufferSize)
                 .build()
 
             if (record.state != AudioRecord.STATE_INITIALIZED) {
@@ -93,7 +107,7 @@ class AudioRecorder(
             val mediaFormat = MediaFormat.createAudioFormat(MIME_TYPE, SAMPLE_RATE, CHANNEL_COUNT).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, BITRATE)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, bufferSize)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, READ_CHUNK_BYTES.coerceAtLeast(8192))
             }
 
             val codec = MediaCodec.createEncoderByType(MIME_TYPE)
@@ -137,6 +151,7 @@ class AudioRecorder(
                 }
 
                 override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+                    if (isStopping) return
                     Log.e(TAG, "Audio MediaCodec error", e)
                     onError?.invoke(e)
                 }
@@ -168,25 +183,121 @@ class AudioRecorder(
             encoder = codec
             isRecording = true
 
-            // Reading PCM data and queueing into MediaCodec
+            // Reading PCM data in AAC-frame-aligned chunks and queueing into MediaCodec
             recordThread = Thread({
-                val pcmBuffer = ByteArray(bufferSize)
-                while (isRecording) {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to set audio thread priority", e)
+                }
+
+                val pcmBuffer = ByteArray(READ_CHUNK_BYTES)
+                val audioTimestamp = AudioTimestamp()
+                var totalFramesRead = 0L
+                var anchorPtsUs = -1L
+                var lastQueuedPtsUs = -1L
+                var loggedTimestampMode = false
+
+                while (isRecording && !isStopping) {
                     val readBytes = record.read(pcmBuffer, 0, pcmBuffer.size)
-                    if (readBytes > 0) {
-                        val presentationTimeUs = System.nanoTime() / 1000
-                        try {
-                            val inputIndex = inputBufferQueue.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
-                            if (inputIndex >= 0) {
-                                val inputBuffer = codec.getInputBuffer(inputIndex)
-                                inputBuffer?.clear()
-                                inputBuffer?.put(pcmBuffer, 0, readBytes)
+                    if (readBytes <= 0) {
+                        if (readBytes < 0 && isRecording && !isStopping) {
+                            Log.w(TAG, "AudioRecord.read returned error: $readBytes")
+                        }
+                        continue
+                    }
+
+                    val readFrames = (readBytes / BYTES_PER_FRAME).toLong()
+                    if (readFrames <= 0L) continue
+
+                    val chunkStartFrame = totalFramesRead
+                    totalFramesRead += readFrames
+
+                    // Estimate chunk start time on CLOCK_MONOTONIC (same timebase as SurfaceFlinger).
+                    val nowUs = System.nanoTime() / 1000L
+                    val chunkDurationUs = (readFrames * 1_000_000L) / SAMPLE_RATE
+                    val wallStartUs = nowUs - chunkDurationUs
+                    var measuredPtsUs = wallStartUs
+                    var usedHwTimestamp = false
+
+                    val tsStatus = record.getTimestamp(audioTimestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+                    if (tsStatus == AudioRecord.SUCCESS && audioTimestamp.nanoTime > 0L) {
+                        val frameDelta = chunkStartFrame - audioTimestamp.framePosition
+                        if (abs(frameDelta) <= SAMPLE_RATE * 10L) {
+                            val hwPtsUs = (audioTimestamp.nanoTime / 1000L) +
+                                (frameDelta * 1_000_000L) / SAMPLE_RATE
+                            val offsetUs = hwPtsUs - wallStartUs
+                            if (offsetUs in -500_000L..100_000L) {
+                                measuredPtsUs = hwPtsUs
+                                usedHwTimestamp = true
+                            }
+                        }
+                    }
+
+                    if (!loggedTimestampMode && (usedHwTimestamp || chunkStartFrame >= AAC_FRAME_SAMPLES * 4L)) {
+                        loggedTimestampMode = true
+                        val offsetMs = (measuredPtsUs - wallStartUs) / 1000L
+                        Log.i(
+                            TAG,
+                            "Audio timestamp mode: ${if (usedHwTimestamp) "AudioRecord.getTimestamp" else "monotonic-wall"} (offset vs wallStart=${offsetMs}ms, ringBuffer=${ringBufferSize}B, chunk=${READ_CHUNK_BYTES}B)"
+                        )
+                    }
+
+                    // Anchor a smooth sample-driven clock to CLOCK_MONOTONIC so audio stays
+                    // jitter-free yet locked to video over long rolling-buffer sessions.
+                    if (anchorPtsUs < 0L) {
+                        anchorPtsUs = measuredPtsUs
+                    } else {
+                        val samplePtsUs = anchorPtsUs + (chunkStartFrame * 1_000_000L) / SAMPLE_RATE
+                        val driftUs = measuredPtsUs - samplePtsUs
+                        if (driftUs > DISCONTINUITY_SNAP_US) {
+                            anchorPtsUs += driftUs
+                        } else {
+                            val maxStep = (chunkDurationUs / 4L).coerceAtLeast(1L)
+                            anchorPtsUs += (driftUs / 16L).coerceIn(-maxStep, maxStep)
+                        }
+                    }
+
+                    var presentationTimeUs = anchorPtsUs + (chunkStartFrame * 1_000_000L) / SAMPLE_RATE
+                    if (lastQueuedPtsUs >= 0L && presentationTimeUs <= lastQueuedPtsUs) {
+                        presentationTimeUs = lastQueuedPtsUs + 1L
+                    }
+
+                    try {
+                        var inputIndex: Int? = null
+                        var attempts = 0
+                        while (isRecording && !isStopping && attempts < INPUT_POLL_MAX_ATTEMPTS) {
+                            inputIndex = inputBufferQueue.poll(
+                                INPUT_POLL_TIMEOUT_MS,
+                                java.util.concurrent.TimeUnit.MILLISECONDS
+                            )
+                            if (inputIndex != null) break
+                            attempts++
+                        }
+
+                        if (inputIndex == null) {
+                            if (isRecording && !isStopping) {
+                                Log.w(TAG, "Dropped audio chunk ($readBytes bytes): encoder input queue full")
+                            }
+                            continue
+                        }
+
+                        if (inputIndex >= 0) {
+                            val inputBuffer = codec.getInputBuffer(inputIndex)
+                            if (inputBuffer != null && inputBuffer.capacity() >= readBytes) {
+                                inputBuffer.clear()
+                                inputBuffer.put(pcmBuffer, 0, readBytes)
                                 codec.queueInputBuffer(inputIndex, 0, readBytes, presentationTimeUs, 0)
+                                lastQueuedPtsUs = presentationTimeUs
+                            } else {
+                                codec.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0)
                             }
-                        } catch (e: Exception) {
-                            if (isRecording) {
-                                Log.e(TAG, "Error queueing audio input buffer", e)
-                            }
+                        }
+                    } catch (_: InterruptedException) {
+                        if (!isRecording || isStopping) break
+                    } catch (e: Exception) {
+                        if (isRecording && !isStopping) {
+                            Log.e(TAG, "Error queueing audio input buffer", e)
                         }
                     }
                 }
