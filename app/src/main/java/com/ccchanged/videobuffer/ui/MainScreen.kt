@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,6 +59,8 @@ fun MainScreen(
     telemetry: BufferTelemetry,
     settings: RecordingSettings,
     encoderSize: EncoderSize,
+    isBatteryOptimizationDisabled: Boolean,
+    onDisableBatteryOptimization: () -> Unit,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onSaveReplay: () -> Unit,
@@ -105,6 +108,12 @@ fun MainScreen(
                 onStopRecording = onStopRecording,
                 exportMessage = exportMessage,
             )
+
+            if (!isBatteryOptimizationDisabled) {
+                BatteryOptimizationWarningPanel(
+                    onDisableBatteryOptimization = onDisableBatteryOptimization,
+                )
+            }
 
             PerformanceInfoPanel(
                 isRecording = isRecording,
@@ -485,6 +494,81 @@ private fun BufferControlsPanel(
 }
 
 @Composable
+private fun BatteryOptimizationWarningPanel(
+    onDisableBatteryOptimization: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = VideoBufferColors.Panel,
+        border = BorderStroke(1.dp, VideoBufferColors.WarningAmber.copy(alpha = 0.65f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(VideoBufferColors.SurfaceSecondary)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = VideoBufferColors.WarningAmber,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "BACKGROUND PROTECTION",
+                    color = VideoBufferColors.WarningAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp,
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = VideoBufferColors.WarningAmber.copy(alpha = 0.25f),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Some Android systems may stop VideoBuffer in the background while you use other apps, causing sudden buffer stops. Disable battery saving for this app to keep buffering stable.",
+                    color = VideoBufferColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+
+                OutlinedButton(
+                    onClick = onDisableBatteryOptimization,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, VideoBufferColors.WarningAmber.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = VideoBufferColors.SurfaceSecondary,
+                        contentColor = VideoBufferColors.WarningAmber,
+                    ),
+                ) {
+                    Text(
+                        text = "Disable Battery Saving",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PerformanceInfoPanel(
     isRecording: Boolean,
     isExporting: Boolean,
@@ -650,6 +734,8 @@ private fun MainScreenPreview() {
                 durationSec = 60,
             ),
             encoderSize = EncoderSize(1554, 720),
+            isBatteryOptimizationDisabled = false,
+            onDisableBatteryOptimization = {},
             onStartRecording = {},
             onStopRecording = {},
             onSaveReplay = {},

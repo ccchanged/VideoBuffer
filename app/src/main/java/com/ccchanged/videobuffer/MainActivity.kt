@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.ccchanged.videobuffer.bridge.NativeBridge
+import com.ccchanged.videobuffer.recording.BatteryOptimization
 import com.ccchanged.videobuffer.recording.DebugLogger
 import com.ccchanged.videobuffer.recording.DisplayResolution
 import com.ccchanged.videobuffer.recording.EncoderSize
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var internalAudio = mutableStateOf(false)
     private var regularLogging = mutableStateOf(false)
     private var debugLogging = mutableStateOf(false)
+    private var isBatteryOptimizationDisabled = mutableStateOf(false)
     private val isPolling = AtomicBoolean(false)
 
     // Service binding.
@@ -166,6 +168,7 @@ class MainActivity : ComponentActivity() {
         updateResolvedDimensions()
         regularLogging.value = DebugLogger.isRegularEnabled
         debugLogging.value = DebugLogger.isEnabled
+        isBatteryOptimizationDisabled.value = BatteryOptimization.isIgnoringBatteryOptimizations(this)
         bufferTelemetry.value = BufferTelemetry(
             availableStorageBytes = StorageGuard.getAvailableBytes(this),
         )
@@ -182,6 +185,7 @@ class MainActivity : ComponentActivity() {
                 val audioEnabled by internalAudio
                 val regularEnabled by regularLogging
                 val debugEnabled by debugLogging
+                val batteryUnrestricted by isBatteryOptimizationDisabled
                 val recordScrollState = rememberScrollState()
                 val settingsScrollState = rememberScrollState()
 
@@ -217,6 +221,8 @@ class MainActivity : ComponentActivity() {
                                         telemetry = telemetry,
                                         settings = currentSettings,
                                         encoderSize = currentEncoderSize,
+                                        isBatteryOptimizationDisabled = batteryUnrestricted,
+                                        onDisableBatteryOptimization = { openBatteryOptimizationSettings() },
                                         onStartRecording = { onStartRecordingClicked() },
                                         onStopRecording = { stopRecording() },
                                         onSaveReplay = { saveReplay() },
@@ -271,6 +277,11 @@ class MainActivity : ComponentActivity() {
         bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
     }
 
+    override fun onResume() {
+        super.onResume()
+        isBatteryOptimizationDisabled.value = BatteryOptimization.isIgnoringBatteryOptimizations(this)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateResolvedDimensions()
@@ -282,6 +293,12 @@ class MainActivity : ComponentActivity() {
             unbindService(serviceConnection)
             serviceBound = false
             recordingService = null
+        }
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        if (!BatteryOptimization.requestDisableBatteryOptimization(this)) {
+            Toast.makeText(this, "Unable to open battery settings", Toast.LENGTH_SHORT).show()
         }
     }
 
